@@ -3,6 +3,9 @@
 Written 8 December 2026 against commit `32d3f53`. Phases 1 and 2 were built the same day; what was built, how it
 was checked and where it differs from the plan is in section 5. Phases 3 to 5 are still a plan.
 
+**Decided by the owner on 8 December 2026:** no provider sandbox will be opened before the demo. The demo runs on
+the sanctions lists; how is in `docs/kyt-report.md`. Sandbox access (section 8, row 1) is requested after it.
+
 The owner's brief: screening "like Chainalysis", against a real provider's sandbox, with a flow that is easy to show
 in a demo.
 
@@ -292,7 +295,7 @@ as history.
 
 | # | What | My proposal |
 |---|---|---|
-| 1 | **Request sandbox access.** Ask Chainalysis for: an API key for a KYT sandbox and for address screening; whether the sandbox analyses real addresses or test values; the chains covered; request limits; whether results come at once or after a delay. The same to Elliptic | Both, today; this is the longest wait in the plan |
+| 1 | **Request sandbox access.** Ask Chainalysis for: an API key for a KYT sandbox and for address screening; whether the sandbox analyses real addresses or test values; the chains covered; request limits; whether results come at once or after a delay. The same to Elliptic | Both, after the demo (owner's decision); still the longest wait in the plan |
 | 2 | Build phases 1 and 2 without waiting for the key | Done |
 | 3 | Who may review a flagged check | Built for Admins; a separate Compliance role only if a reviewer should not also be able to change keys and limits |
 | 4 | Whether a listed address may be saved as a wallet of the demo SMA, or only pasted into the check box | Check box only: nothing listed is stored against a manager, even an invented one. The system does not refuse it; a listed wallet would be saved and flagged |
