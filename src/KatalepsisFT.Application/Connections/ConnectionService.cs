@@ -11,6 +11,7 @@ public sealed record VenueOptionDto(Venue Venue, string Name, bool NeedsPassphra
 /// <param name="KeyHint">The last four characters of the API key. The key itself is never sent back.</param>
 /// <param name="ComputedNavUsd">What this connection adds to the manager's NAV, from its positions.</param>
 /// <param name="ReportedEquityUsd">The account value the venue states. A gap between the two means something is not being read.</param>
+/// <param name="Screening">For a wallet, what its address was last found to be; null for an exchange key or a wallet not checked yet.</param>
 public sealed record ConnectionDto(
     int Id,
     int ManagerId,
@@ -29,7 +30,8 @@ public sealed record ConnectionDto(
     decimal? ComputedNavUsd,
     decimal? ReportedEquityUsd,
     string? TransfersError,
-    IReadOnlyList<string> Notes
+    IReadOnlyList<string> Notes,
+    Screening.WalletScreeningDto? Screening = null
 );
 
 public sealed record ConnectionManagerDto(int Id, string Name, string Sleeve);
@@ -57,7 +59,7 @@ public sealed class AddConnectionRequestValidator : AbstractValidator<AddConnect
 public sealed record ConnectionChange(ConnectionDto? Value, string? Error);
 
 /// <summary>Venue keys of a fund's managers: listing, adding after the venue has confirmed the key is read-only, switching off, removing.</summary>
-public sealed class ConnectionService(IFtDbContext database, VenueAdapterRegistry adapters, ICredentialVault vault, ConnectionSyncService sync, TimeProvider clock)
+public sealed class ConnectionService(IFtDbContext database, VenueAdapterRegistry adapters, ICredentialVault vault, ConnectionSyncService sync, Screening.ScreeningService screening, TimeProvider clock)
 {
     public async Task<ConnectionsDto?> ListAsync(int fundId, CancellationToken cancellationToken)
     {
@@ -81,11 +83,12 @@ public sealed class ConnectionService(IFtDbContext database, VenueAdapterRegistr
             .ThenBy(m => m.Id)
             .Select(m => new ConnectionManagerDto(m.Id, m.Name, m.Sleeve.Name))
             .ToListAsync(cancellationToken);
+        IReadOnlyDictionary<int, Screening.WalletScreeningDto> screened = await screening.WalletsAsync(fundId, cancellationToken);
         return new ConnectionsDto(
             vault.IsAvailable,
             adapters.All.OrderBy(a => a.Venue).Select(a => new VenueOptionDto(a.Venue, a.DisplayName, a.NeedsPassphrase, a.UsesAddress)).ToList(),
             managers,
-            connections.Select(Dto).ToList()
+            connections.Select(c => Dto(c) with { Screening = screened.GetValueOrDefault(c.Id) }).ToList()
         );
     }
 
@@ -175,7 +178,13 @@ public sealed class ConnectionService(IFtDbContext database, VenueAdapterRegistr
         database.VenueConnections.Add(connection);
         await database.SaveChangesAsync(cancellationToken);
         await sync.SyncAsync(connection.Id, cancellationToken);
-        return new ConnectionChange(Dto(connection), null);
+        // A wallet's address is screened as soon as it is connected. Screening that fails never undoes the connection.
+        if (adapter.UsesAddress)
+        {
+            await screening.ScreenConnectionAsync(connection.Id, cancellationToken);
+        }
+
+        return new ConnectionChange(Dto(connection) with { Screening = (await screening.WalletsAsync(fundId, cancellationToken)).GetValueOrDefault(connection.Id) }, null);
     }
 
     public const string RetiredManager = "This manager is retired. Reinstate it on the fund's Structure page first.";

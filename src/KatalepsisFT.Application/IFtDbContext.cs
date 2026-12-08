@@ -42,6 +42,10 @@ public interface IFtDbContext
     DbSet<KatalepsisFT.Domain.Execution.SystemSetting> SystemSettings { get; }
     DbSet<KatalepsisFT.Domain.Execution.ListedInstrument> ListedInstruments { get; }
     DbSet<KatalepsisFT.Domain.Execution.PinnedInstrument> PinnedInstruments { get; }
+    DbSet<KatalepsisFT.Domain.Screening.ScreeningCheck> ScreeningChecks { get; }
+    DbSet<KatalepsisFT.Domain.Screening.ScreeningAction> ScreeningActions { get; }
+    DbSet<KatalepsisFT.Domain.Screening.SanctionedAddress> SanctionedAddresses { get; }
+    DbSet<KatalepsisFT.Domain.Screening.SanctionsList> SanctionsLists { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 

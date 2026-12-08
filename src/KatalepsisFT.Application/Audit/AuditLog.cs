@@ -107,6 +107,14 @@ public sealed class AuditLog(IFtDbContext database, TimeProvider clock)
         return rule with { Subject = $"Alert {alertId} on {rule.Subject}" };
     }
 
+    public async Task<AuditTarget> ScreeningAsync(long checkId, CancellationToken cancellationToken)
+    {
+        var check = await database.ScreeningChecks.Where(c => c.Id == checkId).Select(c => new { c.FundId, Fund = c.Fund.Name, c.Kind, c.Reference, c.Subject }).FirstOrDefaultAsync(cancellationToken);
+        return check is null
+            ? AuditTarget.None
+            : new AuditTarget(check.FundId, check.Fund, $"Screening check {checkId}: {check.Kind.ToString().ToLowerInvariant()} {check.Reference}{(check.Subject is null ? string.Empty : $" ({check.Subject})")}");
+    }
+
     public async Task<AuditTarget> ScheduleAsync(int scheduleId, CancellationToken cancellationToken)
     {
         var schedule = await database.ReportSchedules.Where(s => s.Id == scheduleId).Select(s => new { s.FundId, Fund = s.Fund.Name, s.Kind, s.Frequency, s.Recipients }).FirstOrDefaultAsync(cancellationToken);

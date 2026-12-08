@@ -74,6 +74,10 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
     public DbSet<KatalepsisFT.Domain.Execution.SystemSetting> SystemSettings => Set<KatalepsisFT.Domain.Execution.SystemSetting>();
     public DbSet<KatalepsisFT.Domain.Execution.ListedInstrument> ListedInstruments => Set<KatalepsisFT.Domain.Execution.ListedInstrument>();
     public DbSet<KatalepsisFT.Domain.Execution.PinnedInstrument> PinnedInstruments => Set<KatalepsisFT.Domain.Execution.PinnedInstrument>();
+    public DbSet<KatalepsisFT.Domain.Screening.ScreeningCheck> ScreeningChecks => Set<KatalepsisFT.Domain.Screening.ScreeningCheck>();
+    public DbSet<KatalepsisFT.Domain.Screening.ScreeningAction> ScreeningActions => Set<KatalepsisFT.Domain.Screening.ScreeningAction>();
+    public DbSet<KatalepsisFT.Domain.Screening.SanctionedAddress> SanctionedAddresses => Set<KatalepsisFT.Domain.Screening.SanctionedAddress>();
+    public DbSet<KatalepsisFT.Domain.Screening.SanctionsList> SanctionsLists => Set<KatalepsisFT.Domain.Screening.SanctionsList>();
     public DbSet<AlertAction> AlertActions => Set<AlertAction>();
 
     protected override void OnModelCreating(ModelBuilder builder)

@@ -26,11 +26,24 @@ public static class DependencyInjection
         services.AddScoped<Alerts.AlertEvaluator>();
         services.AddScoped<Alerts.AlertService>();
         services.AddScoped<Audit.AuditLog>();
+        services.AddScreening();
         services.AddScoped<Reports.ReportService>();
         services.AddScoped<Reports.ReportScheduleService>();
         services.AddScoped<Execution.TradingService>();
         services.AddScoped<Execution.WorkingOrderService>();
         services.TryAddSingleton(TimeProvider.System);
+        return services;
+    }
+
+    /// <summary>
+    /// Screening of addresses and transfers. The provider is the one line to change when a vendor that traces funds
+    /// replaces the public sanctions lists.
+    /// </summary>
+    public static IServiceCollection AddScreening(this IServiceCollection services)
+    {
+        services.AddScoped<Screening.SanctionsListStore>();
+        services.AddScoped<Screening.IScreeningProvider, Screening.SanctionsListScreening>();
+        services.AddScoped<Screening.ScreeningService>();
         return services;
     }
 }

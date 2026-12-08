@@ -48,6 +48,13 @@ if (hasPostgres && group.ToLowerInvariant() is WorkerGroups.Cefi or WorkerGroups
     builder.Services.AddScoped<ManagerBookService>();
     builder.Services.AddScoped<ConnectionSyncService>();
     builder.Services.AddHostedService<ConnectionSyncWorker>();
+    // Wallets are read by the defi group, so it is also the one that keeps their screening current.
+    if (group.Equals(WorkerGroups.Defi, StringComparison.OrdinalIgnoreCase))
+    {
+        builder.Services.AddScreeningSources();
+        KatalepsisFT.Application.DependencyInjection.AddScreening(builder.Services);
+        builder.Services.AddHostedService<ScreeningWorker>();
+    }
 }
 
 // The core worker keeps price history complete, so a newly seen asset gets real risk figures within minutes.
