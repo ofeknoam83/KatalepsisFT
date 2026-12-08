@@ -1,6 +1,7 @@
 # Transaction and address screening (KYT): plan to build it and to demo it
 
-Written 8 December 2026 against commit `32d3f53`. This is a plan only; nothing in it is built yet.
+Written 8 December 2026 against commit `32d3f53`. Phases 1 and 2 were built the same day; what was built, how it
+was checked and where it differs from the plan is in section 5. Phases 3 to 5 are still a plan.
 
 The owner's brief: screening "like Chainalysis", against a real provider's sandbox, with a flow that is easy to show
 in a demo.
@@ -11,7 +12,13 @@ with a risk level, the kinds of source involved (sanctioned, stolen, mixer, scam
 money is tied to each. The same providers also screen a single address before anything is sent to it.
 
 Standings used below are those of `docs/system-architecture.md`: **Implemented**, **Specified**, **Proposed**,
-**Needs validation**. Everything here is **Proposed** unless marked otherwise.
+**Needs validation**. Phases 1 and 2 are **Implemented**; everything else here is **Proposed** unless marked
+otherwise.
+
+![The Compliance tab on a fund, with real answers from the sanctions lists](kyt-compliance-tab.png)
+
+The Compliance tab as built, on the local demo fund with answers from the real sources. The drawing made before it
+was built is `docs/mockups/7-compliance-screening.png`.
 
 ## 1. What the system already has that this builds on
 
@@ -42,8 +49,10 @@ account team.
 
 Free sources that need no contract, each **called from this environment today**:
 
-- **OFAC's own list** (`treasury.gov/ofac/downloads/sdn.csv`): downloaded; it carries listed addresses for 16
-  currencies, among them 262 Bitcoin, 99 Tron, 91 Ethereum and 43 USDT entries.
+- **OFAC's own list** (`treasury.gov/ofac/downloads/sdn.csv` with `sdn_comments.csv`): downloaded. The two files
+  must be read together, because a long entry continues in the second one; the first file alone gives about half
+  the addresses. Together they carry 1,065 distinct listed addresses, among them 534 Bitcoin, 273 Tron, 124
+  Ethereum and 94 USDT. The file names the listed party and the sanctions programme. It carries no listing date.
 - **The on-chain sanctions list contract** at `0x40C5…C8fb` (Chainalysis' free list, by my recollection; the
   publisher is not confirmed), asked through the public nodes the system already uses:
   it answered "listed" for a known listed address and "not listed" for a clean one on Ethereum, and "listed" on BNB
@@ -72,12 +81,13 @@ provider's answer.
 
 Three flows, in the order they are built. The first two are the demo.
 
-**A. Check an address.** A person pastes an address and picks its chain, or the system does it by itself for every
-wallet a manager connects: once when the wallet is added, then daily. The answer is a risk level, whether it is
+**A. Check an address.** A person pastes an address (its kind of chain is recognised from its form), or the system
+does it by itself for every wallet a manager connects: once when the wallet is added, then daily. The answer is a risk level, whether it is
 sanctioned and on which list, and the exposure by category. Needs no new data: the addresses are already stored.
 
-**B. Check a transfer.** A person pastes a transaction hash and the receiving address. The provider traces where
-the coins came from and answers in the same shape. This is the provider's core product and the strongest moment of
+**B. Check a transfer.** A person pastes a transaction hash. A tracing provider follows where the coins came from
+and answers in the same shape; the sanctions-list provider built first matches every address in the transfer
+against the lists. This is the provider's core product and the strongest moment of
 a demo, and it works on any public transaction.
 
 **C. Screen every movement automatically.** Each deposit and withdrawal read from a venue, and each transfer in or
@@ -95,17 +105,76 @@ For all three, whatever the provider:
 
 ## 5. Phases
 
-| # | Phase | What the user gets | Size | Needs the provider key |
-|---|---|---|---|---|
-| 1 | Screening slot, address check, Compliance tab | Flow A, on real sanctions lists; wallet risk on Connections | Medium | No |
-| 2 | Transfer check, review, alerts | Flow B; a flagged check becomes an alert with a review and a record | Medium | No |
-| 3 | Chainalysis in its sandbox | Risk levels, categories and exposure from the provider in both flows | Medium | **Yes** |
-| 4 | Automatic screening of transfers | Flow C for venue deposits and withdrawals, then wallets | Large | No, but far more useful with it |
-| 5 | Demo guide and screening report | The new demo steps with screenshots; a register to export | Small | No |
+| # | Phase | What the user gets | Size | Needs the provider key | Standing |
+|---|---|---|---|---|---|
+| 1 | Screening slot, address check, Compliance tab | Flow A, on real sanctions lists; wallet result on Connections | Medium | No | **Implemented** |
+| 2 | Transfer check, review, alerts | Flow B; a flagged check becomes an alert with a review and a record | Medium | No | **Implemented** |
+| 3 | Chainalysis in its sandbox | Risk levels, categories and exposure from the provider in both flows | Medium | **Yes** | Proposed |
+| 4 | Automatic screening of transfers | Flow C for venue deposits and withdrawals, then wallets | Large | No, but far more useful with it | Proposed |
+| 5 | Demo guide and screening report | The new demo steps with screenshots; a register to export | Small | No | Proposed |
 
-Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point after phase 1, whenever the key arrives.
+Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point, whenever the key arrives.
 
-### Phase 1 — Screening slot, address check, Compliance tab
+### Phases 1 and 2 as built
+
+| Piece | Where |
+|---|---|
+| The provider contract: screen an address, screen a transfer, name the sources | `src/KatalepsisFT.Application/Screening/ScreeningContracts.cs` |
+| The sanctions-list provider and its copy of OFAC's list | `src/KatalepsisFT.Application/Screening/SanctionsListScreening.cs` |
+| Reading OFAC's files; asking the on-chain list; reading the addresses in a transfer | `src/KatalepsisFT.Venues/Screening/OfacSdnList.cs`, `ChainReader.cs` |
+| Checks, review, alert, automatic wallet checks | `src/KatalepsisFT.Application/Screening/ScreeningService.cs` |
+| API | `src/KatalepsisFT.Web/Screening/ScreeningController.cs` |
+| Daily upkeep | `src/KatalepsisFT.Worker/ScreeningWorker.cs` (defi worker) |
+| Compliance tab; result tag on Connections | `ClientApp/src/app/compliance/`, `funds/fund-connections.page.ts` |
+| Tables `screening_checks`, `screening_actions`, `sanctioned_addresses`, `sanctions_lists` | migration `20261208200757_Screening` (adds only) |
+
+**Seen working against the real sources**, from the application running in the build environment on 8 December
+2026:
+
+- OFAC's list loaded on the first check: 1,065 addresses.
+- `0x098B716B8Aaf21512996dC57EB0615e2383E2f96` → "Sanctioned": listed by OFAC as Lazarus Group, programme DPRK3,
+  and named by the on-chain list. A review opened and one critical alert appeared in the inbox.
+- A clean Ethereum address → "Not listed".
+- Bitcoin transfer `8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7` → "Sanctioned": one of its
+  addresses is listed by OFAC.
+- One real transfer each on Ethereum, Base and Tron → "Not listed", with every address in the transfer shown.
+- A hash no chain knows → refused in a sentence, and nothing recorded.
+- An Ethereum wallet and a Bitcoin wallet connected to a manager: each showed its result on Connections within
+  one to five seconds.
+- A flagged check escalated on screen: the alert closed, and the audit trail shows who escalated it.
+- The defi worker reloaded the list and checked both wallets again.
+
+"Could not screen" was exercised in tests only (41 of them, on recorded answers), since the sources were up.
+Nothing has run on Render yet.
+
+**Where the build differs from the plan below.**
+
+- The chain is recognised from the address or hash, so there is no chain to pick, and a transfer needs only its
+  hash.
+- An answer names the list, the listed party and the programme. It has no date, because OFAC's file has none.
+- OFAC's list decides. The on-chain list is a second source for EVM addresses: when it cannot be asked the answer
+  still stands and says so.
+- The list is kept current by the defi worker, which already reads the chains, and is loaded at once if a check
+  finds none. A copy older than three days is not used: checks read "could not screen" until it loads again.
+- There is no "pending" state: the sanctions lists answer in the same call. Phase 3 adds it if the provider needs
+  it.
+- The alert measure exists on a fund only, not on a sleeve or manager. Its critical rule is created the first time
+  a fund has a check to review.
+- Running a check and reviewing one are for Admins; everyone signed in can read the tab.
+- A flag is kept when a later check of the same wallet fails: it never turns into "could not screen" by itself.
+
+**Limits of the sanctions-list provider.**
+
+- It finds an address that is itself listed. It does not trace: coins one step away from a listed address read
+  "Not listed". The tab says so beside every result.
+- Solana transfers are not read (Solana addresses are checked). Bitcoin, Tron and seven EVM chains are.
+- A Tron contract call other than a token transfer, and any transfer touching more than 60 addresses, reads "could
+  not screen" unless a listed address is found in what could be read.
+- The free public nodes refuse some older transactions on BNB Chain, Base, Arbitrum and Optimism. A second node is
+  asked; if neither answers the check reads "could not screen".
+- The on-chain list does not exist on Base.
+
+### Phase 1 — Screening slot, address check, Compliance tab (as planned)
 
 - **Contract** `IScreeningProvider` in `KatalepsisFT.Application`: screen an address, screen a transfer, say which
   chains it covers. It returns a complete answer or throws; there is no partial answer.
@@ -126,7 +195,7 @@ Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point after pha
 "sanctioned" with the list and date; pasting a clean one returns "not on these lists"; with the outside source
 unreachable the result reads "could not screen".
 
-### Phase 2 — Transfer check, review, alerts
+### Phase 2 — Transfer check, review, alerts (as planned)
 
 - **Check a transfer** by hash and receiving address. With the sanctions-list provider, the sender is read from the
   chain through the public nodes and matched against the lists: a direct match only.
@@ -188,11 +257,11 @@ step 13. Nothing in it is invented: every answer on screen comes from a real sou
 
 | # | Screen | What to do | The point to land |
 |---|---|---|---|
-| 15 | Connections, the wallet just added | Point at the tag beside it: "Screened · not on sanctions lists" (after phase 3: "Low risk · Chainalysis sandbox") | Every wallet is screened the moment it is connected |
-| 16 | Compliance tab → Check an address | Paste an address from OFAC's public list. The answer arrives within seconds: sanctioned, the list, the date | A question that takes an analyst a login and a form takes one box here |
-| 17 | Compliance tab → Check a transfer | Paste a public transaction hash chosen beforehand. After phase 3: the exposure by category, direct and indirect | Where the coins came from, before they are accepted |
-| 18 | The flagged check → Review | Assign it, add a comment, escalate | A flag has an owner and a history |
-| 19 | Alerts, then Audit trail | Show the alert it raised, then the record of the review | The same inbox and the same record as everything else in the system |
+| 15 | Connections, the wallet just added | Point at the tag under its address: "Not listed" (after phase 3: "Low risk · Chainalysis sandbox") | Every wallet is screened the moment it is connected |
+| 16 | Compliance tab → the check box | Paste `0x098B716B8Aaf21512996dC57EB0615e2383E2f96`. The answer arrives within seconds: sanctioned, listed by OFAC as Lazarus Group, programme DPRK3 | A question that takes an analyst a login and a form takes one box here |
+| 17 | The same box | Paste the Bitcoin transaction `8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7`: one of its addresses is listed. After phase 3: the exposure by category, direct and indirect | The same box takes a transaction, and names which party in it is listed |
+| 18 | The flagged check → Review | Open the row, assign it, add a comment, escalate | A flag has an owner and a history |
+| 19 | Alerts, then Audit trail | Show the critical alert it raised and that it closed on the decision, then the record of the review | The same inbox and the same record as everything else in the system |
 
 **If they ask.**
 
@@ -203,7 +272,9 @@ step 13. Nothing in it is invented: every answer on screen comes from a real sou
 - *Which chains?* The ones the provider covers; each result names its chain.
 
 **Before the meeting**, added to the guide's checklist: run both checks once and confirm they answer; keep the
-address and the hash in a note ready to paste.
+address and the hash in a note ready to paste. Both were listed on 8 December 2026; a list can change, so they are
+checked again on the day. Checks made while rehearsing stay on the tab, so rehearse on another fund or leave them
+as history.
 
 ## 7. Not verified
 
@@ -212,6 +283,8 @@ address and the hash in a note ready to paste.
 - Elliptic's request fields were read from a shortened copy of its specification and need checking in full.
 - TRM's terms for the public sanctions endpoint.
 - Why the on-chain list is empty on Base.
+- That treasury.gov, the public nodes, mempool.space and TronGrid answer Render's addresses as they answered the
+  build environment's. The first check after the release shows it.
 - Which lists besides OFAC's the fund must screen against (EU, UK, UN), and whether they publish addresses. This is
   a question for the fund's compliance officer or counsel, as is every threshold in this plan.
 
@@ -220,8 +293,8 @@ address and the hash in a note ready to paste.
 | # | What | My proposal |
 |---|---|---|
 | 1 | **Request sandbox access.** Ask Chainalysis for: an API key for a KYT sandbox and for address screening; whether the sandbox analyses real addresses or test values; the chains covered; request limits; whether results come at once or after a delay. The same to Elliptic | Both, today; this is the longest wait in the plan |
-| 2 | Build phases 1 and 2 without waiting for the key | Yes |
-| 3 | Who may review a flagged check | Admins at first; a separate Compliance role only if a reviewer should not also be able to change keys and limits |
-| 4 | Whether a listed address may be saved as a wallet of the demo SMA, or only pasted into the check box | Check box only: nothing listed is stored against a manager, even an invented one |
+| 2 | Build phases 1 and 2 without waiting for the key | Done |
+| 3 | Who may review a flagged check | Built for Admins; a separate Compliance role only if a reviewer should not also be able to change keys and limits |
+| 4 | Whether a listed address may be saved as a wallet of the demo SMA, or only pasted into the check box | Check box only: nothing listed is stored against a manager, even an invented one. The system does not refuse it; a listed wallet would be saved and flagged |
 | 5 | The indexing provider for EVM wallet history (phase 4) | Decide when phase 4 starts |
 | 6 | Whether a risk profile of each held token is also wanted | Not in this plan; it is a different product from transaction screening and would be planned separately |

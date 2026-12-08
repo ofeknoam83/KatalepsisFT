@@ -288,6 +288,7 @@ flowchart LR
 | Real orders: spot and USDT perpetuals on KuCoin, Binance, Bybit, OKX, Bitget, Gate; USDC perpetuals on Deribit; spot on Coinbase Exchange, MEXC, Kraken | Implemented; **needs validation** with a real key | `src/KatalepsisFT.Venues/**/*OrderGateway.cs` |
 | Two-person approval, kill switch, sealed key vault, audit trail, strategy keys | Implemented | `src/KatalepsisFT.Application/Execution/TradingService.cs` |
 | Scheduled reports by mail | Implemented; mail account values not yet supplied | `src/KatalepsisFT.Web/Reports/ReportsController.cs`, `render.yaml` |
+| Screening of addresses and transfers against sanctions lists, with a review on every flagged check (added 8 December 2026) | Implemented; seen working against the real sources from the build environment, not yet on Render (**needs validation**). A tracing provider is **specified**, see `docs/kyt-plan.md` | `src/KatalepsisFT.Application/Screening/`, `src/KatalepsisFT.Venues/Screening/`, `src/KatalepsisFT.Web/Screening/ScreeningController.cs` |
 
 Not in scope today: Hyperliquid orders (needs wallet signing), MEXC perpetual orders, options and dated-futures orders, funding payments on perpetuals, smart order routing across venues, dYdX and GMX reading, a staging environment.
 
@@ -376,7 +377,8 @@ flowchart TB
 | – OrderEngineWorker + `ExecutionEngine` | Takes the leader lock; checks and fills paper orders against the live book | Paper orders and positions |
 | – LiveOrdersWorker + `LiveExecution` | For real accounts: pre-trade checks, send, follow, cancel, read the venue account every 5 s | Real orders and positions |
 | **Order gateways** `src/KatalepsisFT.Venues/**/*OrderGateway.cs` | Translate the contract in `src/KatalepsisFT.Application/Execution/Gateway.cs` into one venue's signed calls | Venue symbols, steps, error classification |
-| **Monitoring workers** `src/KatalepsisFT.Worker/Program.cs` | cefi: read each key connection about once a minute; defi: wallets and Hyperliquid; core: price history, five-minute samples, manual books, reports | Books, samples, alerts, cash flows |
+| **Monitoring workers** `src/KatalepsisFT.Worker/Program.cs` | cefi: read each key connection about once a minute; defi: wallets and Hyperliquid, and the upkeep of screening (below); core: price history, five-minute samples, manual books, reports | Books, samples, alerts, cash flows |
+| **Screening** `src/KatalepsisFT.Application/Screening/ScreeningService.cs` | Checks an address or a transfer through one provider contract (`IScreeningProvider`), records the answer, opens a review on a flagged one and raises the alert. The first provider reads sanctions lists: OFAC's published list, kept as a copy in Postgres, and the on-chain sanctions list on six EVM chains. Every connected wallet is checked when it is added. `ScreeningWorker` (defi group) reloads the list daily, matches earlier checks against addresses listed since, and checks each wallet again once a day | Checks, their history, the copy of the list. It informs and alerts; it cannot stop a transfer, because the system makes none |
 | **Venue adapters** `src/KatalepsisFT.Venues/` | Read a whole account in one normalised shape; check what a key may do | Nothing that trades: the contract has no such method |
 | **Analytics** `src/KatalepsisFT.Analytics/` | Returns, risk, exposure, liquidity, valuation, with no I/O | Every number shown on screen |
 | **Jobs** `src/KatalepsisFT.Jobs/Program.cs` | `deploy` before each release (migrations, roles, first Admin, demo fund), `demo` daily at 00:20 UTC, `check`, `migrate` | Schema changes |
@@ -385,7 +387,7 @@ flowchart TB
 
 | Store | Holds | If lost |
 |---|---|---|
-| **Postgres 17** `katalepsis-ft-db` | Structure, connections with encrypted read keys, snapshots, samples, alerts, audit entries, users, session key ring, trading accounts, sealed trading keys, orders, order events, trading positions, halts, approvals, strategy key hashes, the vault key pair | Restored from Render point-in-time recovery; orders sent meanwhile are recovered from the venues by client id only if the order row survives |
+| **Postgres 17** `katalepsis-ft-db` | Structure, connections with encrypted read keys, snapshots, samples, alerts, audit entries, screening checks and the copy of the sanctions list, users, session key ring, trading accounts, sealed trading keys, orders, order events, trading positions, halts, approvals, strategy key hashes, the vault key pair | Restored from Render point-in-time recovery; orders sent meanwhile are recovered from the venues by client id only if the order row survives |
 | **Key Value** `katalepsis-ft-kv` | Latest venue books (`ft:book:{type}:{asset}`), book index, execution status (3 s life), wake channel `ft:exec:wake`, fund-changed channel, heartbeats | Refilled within seconds by the workers. Nothing durable lives here |
 
 ### 3.4 Trust boundaries
@@ -552,6 +554,8 @@ Trading accounts move `Paper → Live` only through an approved `GoLive` request
 
 **Venue adapter** (read): check a key's permissions; read a whole account as either a complete snapshot or a failure.
 
+**Screening provider** (`src/KatalepsisFT.Application/Screening/ScreeningContracts.cs`): screen an address, screen a transfer, name the sources behind an answer. A provider returns a complete answer or throws `ScreeningException`, which says one of two things: the question was refused (not an address, no such transaction; nothing is recorded) or the source could not answer (recorded as "could not screen"). A check that failed is never recorded as clear, and a flag already on record is kept when a later check fails. Only addresses and transaction hashes leave the system.
+
 ### 5.5 External dependencies: verified and to confirm
 
 "Real venue, no key" means the gateway was run from the build environment against the venue's public rules and its refusal of a made-up key (`tests/KatalepsisFT.Venues.Tests/LiveVenueChecks.cs`, enabled with `LIVE_VENUE_CHECKS=1`). No row has been verified with a real trading key.
@@ -570,6 +574,9 @@ Trading accounts move `Paper → Live` only through an approved `GoLive` request
 | Kraken | Spot orders (USD), book | Recorded answers; real venue, no key | Field names of its key-information answer |
 | Hyperliquid | Perp book; account reading by address | Reading checked against two public accounts (`docs/plan.md` phase 9) | No order gateway; its book repeatedly reported "no data" in production summaries |
 | Chains (EVM ×7, Solana, Bitcoin, Tron), Uniswap v3, Aerodrome | Wallet and pool reading | Each read against a real public address | Coverage limits listed in `docs/plan.md` phase 9; Solana's free endpoint throttles |
+| OFAC's published list (`sdn.csv`, `sdn_comments.csv` on treasury.gov) | The sanctioned addresses screening matches against | Downloaded and loaded from the build environment on 8 December 2026: 1,065 addresses; parser tested on recorded rows | That treasury.gov answers Render's addresses; the file carries no listing date |
+| On-chain sanctions list contract `0x40C5…C8fb`, asked through the public nodes | A second source for EVM addresses on Ethereum, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche | Asked on each of the six chains | Who publishes it (Chainalysis, by recollection); it is absent on Base. When it cannot be asked, the answer rests on OFAC's list and says so |
+| Public nodes, mempool.space, TronGrid (the services wallets are already read through) | Reading the addresses in a transfer | One real transfer read on each of Ethereum, Base, Bitcoin and Tron | Public nodes refuse some old transactions on BNB Chain, Base, Arbitrum and Optimism; a second node is asked, and the check is "could not screen" if neither answers. Solana transfers are not read |
 | Binance public market data | Daily and live prices | Running in production | An asset Binance does not list has no history |
 | Yahoo Finance chart data | Share prices | Running | Unofficial, daily closes only, treated as USD |
 | SMTP server | Scheduled reports | Sender implemented (`src/KatalepsisFT.Infrastructure/Mail/SmtpMailSender.cs`) | Account values not supplied; nothing is sent until they are |
@@ -705,7 +712,7 @@ Not built (**proposed**): alerts pushed to people when the execution service has
 
 ### 9.2 What the current build tests, and what it cannot
 
-About 480 test cases run in CI (`tests/`). The ones that carry the claims of section 2.1:
+About 570 test cases run in CI (`tests/`). The ones that carry the claims of section 2.1:
 
 | Claim | Test |
 |---|---|
@@ -714,6 +721,7 @@ About 480 test cases run in CI (`tests/`). The ones that carry the claims of sec
 | Each gateway's signing, rounding and failure classification on recorded answers | `tests/KatalepsisFT.Venues.Tests/KucoinOrderGatewayTests.cs`, `MoreOrderGatewayTests.cs` |
 | Streams parse each venue's book and survive silence | `tests/KatalepsisFT.Infrastructure.Tests/MarketStreamTests.cs` |
 | Calculators | `tests/KatalepsisFT.Analytics.Tests/` |
+| Screening: listed, not listed, could not screen, refused; review, alert, audit, re-screening when the list changes | `tests/KatalepsisFT.Web.Tests/Screening/ScreeningApiTests.cs`, `tests/KatalepsisFT.Venues.Tests/ScreeningSourceTests.cs` |
 
 Assumptions only a real key can test: that each venue accepts our client id format on a live order; that "unknown order" answers look as documented; that fees are reported in a form we convert correctly; that the account read matches the venue's own screen; that rate limits tolerate 500 ms status polling with several open orders.
 
