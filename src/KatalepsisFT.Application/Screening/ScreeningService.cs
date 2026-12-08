@@ -109,14 +109,18 @@ public sealed class ScreeningService(
             await all.CountAsync(c => c.State == ScreeningState.Flagged && c.Review == ReviewState.Open, cancellationToken),
             await all.CountAsync(c => c.State == ScreeningState.CouldNotScreen, cancellationToken)
         );
-        // What waits for a decision is always sent, however many newer checks there are.
-        List<ScreeningCheck> checks = await all.Include(c => c.Actions)
-            .OrderByDescending(c => c.State == ScreeningState.Flagged && c.Review == ReviewState.Open)
-            .ThenByDescending(c => c.Automatic)
-            .ThenByDescending(c => c.RequestedAt)
-            .ThenByDescending(c => c.Id)
-            .Take(MaxListed)
-            .ToListAsync(cancellationToken);
+        // Every connected wallet's check is sent: there is one per wallet, and the screen lists the wallets from them.
+        List<ScreeningCheck> checks = await all.Include(c => c.Actions).Where(c => c.Automatic && c.ConnectionId != null).ToListAsync(cancellationToken);
+        // Of the rest, what waits for a decision is always sent, however many newer checks there are.
+        checks.AddRange(
+            await all.Include(c => c.Actions)
+                .Where(c => !c.Automatic || c.ConnectionId == null)
+                .OrderByDescending(c => c.State == ScreeningState.Flagged && c.Review == ReviewState.Open)
+                .ThenByDescending(c => c.RequestedAt)
+                .ThenByDescending(c => c.Id)
+                .Take(MaxListed)
+                .ToListAsync(cancellationToken)
+        );
         ScreeningProviderDto about = new(provider.Name, provider.IsSandbox, provider.TracesFunds, await provider.SourcesAsync(cancellationToken));
         return new ScreeningPageDto(about, counts, counts.Checks > checks.Count, checks.OrderByDescending(c => c.RequestedAt).ThenByDescending(c => c.Id).Select(Dto).ToList());
     }
@@ -174,7 +178,13 @@ public sealed class ScreeningService(
     }
 
     /// <summary>Asks the provider again about a check that exists. A flag is never lost to a provider that fails the second time.</summary>
-    public async Task<AlertChange<ScreeningCheckDto>> CheckAgainAsync(long checkId, Actor? actor, CancellationToken cancellationToken)
+    public Task<AlertChange<ScreeningCheckDto>> CheckAgainAsync(long checkId, Actor? actor, CancellationToken cancellationToken) => AgainAsync(checkId, actor, refusedChangesNothing: true, cancellationToken);
+
+    /// <param name="refusedChangesNothing">
+    /// What happens when the provider now refuses the question, as for a transaction no chain knows any more. A person
+    /// is told and the check is left as it was. A check that must be made again is recorded as "could not screen".
+    /// </param>
+    private async Task<AlertChange<ScreeningCheckDto>> AgainAsync(long checkId, Actor? actor, bool refusedChangesNothing, CancellationToken cancellationToken)
     {
         ScreeningCheck? check = await database.ScreeningChecks.Include(c => c.Actions).FirstOrDefaultAsync(c => c.Id == checkId, cancellationToken);
         if (check is null)
@@ -187,16 +197,41 @@ public sealed class ScreeningService(
         {
             outcome = await RunAsync(check.Kind, check.Network, check.Reference, cancellationToken);
         }
-        catch (ScreeningException e) when (e.Refused)
+        catch (ScreeningException e) when (e.Refused && refusedChangesNothing)
         {
             return AlertChange<ScreeningCheckDto>.Refused(e.Message);
+        }
+        catch (ScreeningException e) when (e.Refused)
+        {
+            outcome = new Outcome(null, e.Message);
         }
 
         bool waited = check.WaitsForReview;
         Apply(check, outcome, clock.GetUtcNow(), isNew: false, actor);
-        await database.SaveChangesAsync(cancellationToken);
+        if (!await SaveUnlessChangedAsync(cancellationToken))
+        {
+            return AlertChange<ScreeningCheckDto>.Refused(ChangedMeanwhile);
+        }
+
         await AfterChangeAsync(check.FundId, check.WaitsForReview || waited, cancellationToken);
         return new AlertChange<ScreeningCheckDto>(Dto(check), null);
+    }
+
+    private const string ChangedMeanwhile = "This check was changed by someone else at the same moment. Open it again to see where it stands.";
+
+    /// <summary>Saves, unless a check being saved was changed by someone else since it was read: then nothing is saved and the answer is false.</summary>
+    private async Task<bool> SaveUnlessChangedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            database.DiscardChanges();
+            return false;
+        }
     }
 
     /// <summary>
@@ -239,7 +274,7 @@ public sealed class ScreeningService(
                 Automatic = true,
                 RequestedAt = now,
             };
-            check.Subject = $"{connection.ManagerAccount.Name} / {connection.Label}";
+            check.Subject = Cut($"{connection.ManagerAccount.Name} / {connection.Label}", 300);
             Outcome outcome;
             try
             {
@@ -258,6 +293,12 @@ public sealed class ScreeningService(
 
             await database.SaveChangesAsync(cancellationToken);
             await AfterChangeAsync(fundId, check.WaitsForReview || waited, cancellationToken);
+        }
+        catch (DbUpdateException e)
+        {
+            // Another process checked the same wallet at the same moment. Its result is the one kept; a wallet has one check.
+            database.DiscardChanges();
+            logger.LogInformation(e, "The wallet of connection {ConnectionId} was being screened elsewhere at the same moment.", connectionId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -283,28 +324,34 @@ public sealed class ScreeningService(
     /// Runs again every stored check that is not flagged and involves one of these addresses: an address that was
     /// clear when it was checked and has been listed since must not stay "not listed".
     /// </summary>
-    /// <returns>How many checks were run again.</returns>
-    public async Task<int> RecheckNewlyListedAsync(IReadOnlyCollection<string> newKeys, CancellationToken cancellationToken)
+    /// <returns>How many checks were run again, and how many of those could not be: they must be tried again.</returns>
+    public async Task<(int Again, int Failed)> RecheckNewlyListedAsync(IReadOnlyCollection<string> newKeys, CancellationToken cancellationToken)
     {
         if (newKeys.Count == 0)
         {
-            return 0;
+            return (0, 0);
         }
 
         HashSet<string> keys = newKeys.ToHashSet(StringComparer.Ordinal);
         var stored = await database.ScreeningChecks.AsNoTracking().Where(c => c.State != ScreeningState.Flagged).Select(c => new { c.Id, c.Kind, c.Reference, c.DetailJson }).ToListAsync(cancellationToken);
         int again = 0;
+        int failed = 0;
         foreach (var check in stored)
         {
             bool involved = check.Kind == ScreeningKind.Address ? keys.Contains(SanctionedAddress.KeyOf(check.Reference)) : Read(check.DetailJson).Parties.Any(p => keys.Contains(SanctionedAddress.KeyOf(p.Address)));
             if (involved)
             {
-                await CheckAgainAsync(check.Id, null, cancellationToken);
+                // One of its addresses is listed now. If it cannot be checked, it must not go on reading "not listed".
+                AlertChange<ScreeningCheckDto> result = await AgainAsync(check.Id, null, refusedChangesNothing: false, cancellationToken);
                 again++;
+                if (result.Error is not null || result.Value?.State == ScreeningState.CouldNotScreen)
+                {
+                    failed++;
+                }
             }
         }
 
-        return again;
+        return (again, failed);
     }
 
     private async Task<Outcome> RunAsync(ScreeningKind kind, ScreeningNetwork network, string reference, CancellationToken cancellationToken)
@@ -328,12 +375,19 @@ public sealed class ScreeningService(
     private void Apply(ScreeningCheck check, Outcome outcome, DateTimeOffset now, bool isNew, Actor? actor)
     {
         ScreeningState? before = isNew ? null : check.State;
+        if (before == ScreeningState.Flagged && outcome.Answer is { Flagged: false } partly && partly.Sources.FirstOrDefault(s => s.AsOf is null) is { } silent)
+        {
+            // A flag is lifted only by an answer every source took part in: the one that is silent may be the one that named the address.
+            Stands(check, now, actor, $"{StandsNote} {silent.Name}: {silent.Note}");
+            return;
+        }
+
         if (outcome.Answer is not { } answer)
         {
             if (before == ScreeningState.Flagged)
             {
                 // The flag stands. That the later check failed is written down, and the check stays due.
-                check.Record(ScreeningActionKind.Checked, now, actor?.UserId, actor?.Name, $"Could not be checked again; the flag stands. {outcome.Error}");
+                Stands(check, now, actor, $"{StandsNote} {outcome.Error}");
                 return;
             }
 
@@ -341,7 +395,9 @@ public sealed class ScreeningService(
             check.Summary = Cut(outcome.Error ?? "The provider did not answer.", 600);
             check.Risk = null;
             check.Sanctioned = false;
-            check.DetailJson = null;
+            // The addresses read on an earlier check are kept: they are how a later listing of one of them finds this check.
+            IReadOnlyList<ScreeningParty> known = Read(check.DetailJson).Parties;
+            check.DetailJson = known.Count > 0 ? JsonSerializer.Serialize(new Detail([], known, []), Json) : null;
         }
         else
         {
@@ -376,6 +432,20 @@ public sealed class ScreeningService(
         {
             check.Record(ScreeningActionKind.ResultChanged, now, null, null, check.Summary);
         }
+    }
+
+    private const string StandsNote = "Could not be checked again completely; the flag stands.";
+
+    /// <summary>Writes down that a flag was kept because the later check was not complete. The check stays due.</summary>
+    private static void Stands(ScreeningCheck check, DateTimeOffset now, Actor? actor, string why)
+    {
+        // The worker tries again every round while a source is down. The history says so once, not every round.
+        if (actor is null && check.Actions.OrderBy(a => a.At).ThenBy(a => a.Id).LastOrDefault()?.Note?.StartsWith(StandsNote, StringComparison.Ordinal) == true)
+        {
+            return;
+        }
+
+        check.Record(ScreeningActionKind.Checked, now, actor?.UserId, actor?.Name, Cut(why, 2000));
     }
 
     // ---------------------------------------------------------------- review
@@ -451,7 +521,12 @@ public sealed class ScreeningService(
             return AlertChange<ScreeningCheckDto>.Refused(refused);
         }
 
-        await database.SaveChangesAsync(cancellationToken);
+        // Two people deciding the same review at the same moment: the second is told, and only one decision is recorded.
+        if (!await SaveUnlessChangedAsync(cancellationToken))
+        {
+            return AlertChange<ScreeningCheckDto>.Refused(ChangedMeanwhile);
+        }
+
         await AfterChangeAsync(check.FundId, reviewChanged, cancellationToken);
         return new AlertChange<ScreeningCheckDto>(Dto(check), null);
     }
@@ -468,23 +543,34 @@ public sealed class ScreeningService(
         {
             if (reviewMayHaveChanged)
             {
-                if (!await database.AlertRules.AnyAsync(r => r.FundId == fundId && r.Metric == AlertMetric.FlaggedChecksWaitingForReview, cancellationToken))
-                {
-                    database.AlertRules.Add(
-                        new AlertRule
+                // Under the fund's lock, so two checks finishing together add the rule once and not twice.
+                await database.WithFundLockAsync(
+                    fundId,
+                    async () =>
+                    {
+                        if (await database.AlertRules.AnyAsync(r => r.FundId == fundId && r.Metric == AlertMetric.FlaggedChecksWaitingForReview, cancellationToken))
                         {
-                            FundId = fundId,
-                            ScopeKind = AlertScopeKind.Fund,
-                            ScopeId = fundId,
-                            Metric = AlertMetric.FlaggedChecksWaitingForReview,
-                            Operator = AlertOperator.Above,
-                            Threshold = 0,
-                            Severity = AlertSeverity.Critical,
-                            CreatedAt = clock.GetUtcNow(),
+                            return false;
                         }
-                    );
-                    await database.SaveChangesAsync(cancellationToken);
-                }
+
+                        database.AlertRules.Add(
+                            new AlertRule
+                            {
+                                FundId = fundId,
+                                ScopeKind = AlertScopeKind.Fund,
+                                ScopeId = fundId,
+                                Metric = AlertMetric.FlaggedChecksWaitingForReview,
+                                Operator = AlertOperator.Above,
+                                Threshold = 0,
+                                Severity = AlertSeverity.Critical,
+                                CreatedAt = clock.GetUtcNow(),
+                            }
+                        );
+                        await database.SaveChangesAsync(cancellationToken);
+                        return true;
+                    },
+                    cancellationToken
+                );
 
                 await evaluator.EvaluateAsync(fundId, cancellationToken);
             }

@@ -67,6 +67,17 @@ public class ScreeningSourceTests
         notCsv.Should().Throw<ScreeningException>();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html><body>Service unavailable</body></html>")]
+    public void Ofac_RefusesTheListWhenTheFileOfContinuedRemarksIsNotThatFile(string remarks)
+    {
+        // Read alone, the first file gives 3 of this list's 7 addresses and nothing says the rest are missing.
+        Action read = () => OfacSdnList.Parse(Lines(Sdn), remarks, fewestEntries: 1);
+
+        read.Should().Throw<ScreeningException>().Which.Refused.Should().BeFalse();
+    }
+
     [Fact]
     public void OnChainList_AsksAboutEachAddress_AndReadsYesAndNo()
     {
@@ -102,12 +113,12 @@ public class ScreeningSourceTests
         // A USDT transfer on Ethereum, 0xcf51748c…4eca32; only the fields that are read are kept.
         JsonElement answers = Json(
             """
-            [{"jsonrpc":"2.0","id":0,"result":{"hash":"0xcf51748c142beec1ef2c8f75f0e71898e4856703b6c76775d7910285694eca32","from":"0xd47a1bdc6872ad2fd16e50149baa9924c653e624","to":"0xdac17f958d2ee523a2206206994597c13d831ec7","value":"0x0"}},
+            [{"jsonrpc":"2.0","id":0,"result":{"hash":"0xcf51748c142beec1ef2c8f75f0e71898e4856703b6c76775d7910285694eca32","from":"0xd47a1bdc6872ad2fd16e50149baa9924c653e624","to":"0xdac17f958d2ee523a2206206994597c13d831ec7","value":"0x0","input":"0xa9059cbb000000000000000000000000bffb92f5f0d05fb3ac3dc24221c8468e689f91d1000000000000000000000000000000000000000000000000000000000a7f0a1f"}},
              {"jsonrpc":"2.0","id":1,"result":{"status":"0x1","contractAddress":null,"logs":[{"address":"0xdac17f958d2ee523a2206206994597c13d831ec7","topics":["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef","0x000000000000000000000000d47a1bdc6872ad2fd16e50149baa9924c653e624","0x000000000000000000000000bffb92f5f0d05fb3ac3dc24221c8468e689f91d1"],"data":"0x000000000000000000000000000000000000000000000000000000000a7f0a1f"}]}}]
             """
         );
 
-        (IReadOnlyList<TransferParty> parties, bool complete) = ChainReader.ParseEvmTransfer(answers)!.Value;
+        (IReadOnlyList<TransferParty> parties, bool complete, _) = ChainReader.ParseEvmTransfer(answers)!.Value;
 
         complete.Should().BeTrue();
         parties.Should().Equal(
@@ -145,6 +156,25 @@ public class ScreeningSourceTests
         ChainReader.ParseEvmTransfer(unknown).Should().BeNull();
     }
 
+    [Theory]
+    // A plain send of the chain's own coin, and a token's transferFrom: everything they move is named.
+    [InlineData("0x", true)]
+    [InlineData("0x23b872dd000000000000000000000000d47a1bdc6872ad2fd16e50149baa9924c653e624000000000000000000000000bffb92f5f0d05fb3ac3dc24221c8468e689f91d1000000000000000000000000000000000000000000000000000000000a7f0a1f", true)]
+    // Any other call, here a "multisend": the contract can pass coins on to addresses that appear in no event.
+    [InlineData("0xe63d38ed0000000000000000000000000000000000000000000000000000000000000040", false)]
+    public void EvmTransfer_IsCompleteOnlyWhenNothingCanHaveMovedUnseen(string input, bool complete)
+    {
+        JsonElement answers = Json(
+            """[{"id":0,"result":{"from":"0xd47a1bdc6872ad2fd16e50149baa9924c653e624","to":"0xbffb92f5f0d05fb3ac3dc24221c8468e689f91d1","value":"0xde0b6b3a7640000","input":"INPUT"}},{"id":1,"result":{"contractAddress":null,"logs":[]}}]""".Replace("INPUT", input)
+        );
+
+        (IReadOnlyList<TransferParty> parties, bool all, string? unread) = ChainReader.ParseEvmTransfer(answers)!.Value;
+
+        parties.Should().HaveCount(2);
+        all.Should().Be(complete);
+        (unread is null).Should().Be(complete);
+    }
+
     [Fact]
     public void EvmTransfer_WithMoreAddressesThanAreRead_SaysItIsNotComplete()
     {
@@ -158,7 +188,7 @@ public class ScreeningSourceTests
             """[{"id":0,"result":{"from":"0xd47a1bdc6872ad2fd16e50149baa9924c653e624","to":"0xdac17f958d2ee523a2206206994597c13d831ec7"}},{"id":1,"result":{"contractAddress":null,"logs":[LOGS]}}]""".Replace("LOGS", logs)
         );
 
-        (IReadOnlyList<TransferParty> parties, bool complete) = ChainReader.ParseEvmTransfer(answers)!.Value;
+        (IReadOnlyList<TransferParty> parties, bool complete, _) = ChainReader.ParseEvmTransfer(answers)!.Value;
 
         parties.Should().HaveCount(ChainReader.MostParties);
         complete.Should().BeFalse();
@@ -172,7 +202,7 @@ public class ScreeningSourceTests
             """{"txid":"8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7","vin":[{"txid":"334fb8249fc97f1563d476ebf5141d35d2d0c3dca88d31ceb00e7aeadf51cbea","prevout":{"scriptpubkey_address":"166HrcAqPtZuvLW22nVfCB4wauwWFgRDN1","value":4231192}}],"vout":[{"scriptpubkey_type":"p2pkh","scriptpubkey_address":"1JPfVv5cWRLx1js9NWxg46dG2CGbeRz4th","value":4195005},{"scriptpubkey_type":"op_return","value":0}],"status":{"confirmed":true}}"""
         );
 
-        (IReadOnlyList<TransferParty> parties, bool complete) = ChainReader.ParseBitcoinTransfer(transaction);
+        (IReadOnlyList<TransferParty> parties, bool complete, _) = ChainReader.ParseBitcoinTransfer(transaction);
 
         complete.Should().BeTrue();
         parties.Should().Equal(new TransferParty("166HrcAqPtZuvLW22nVfCB4wauwWFgRDN1", "Sender"), new TransferParty("1JPfVv5cWRLx1js9NWxg46dG2CGbeRz4th", "Recipient"));
@@ -186,7 +216,7 @@ public class ScreeningSourceTests
             """{"raw_data":{"contract":[{"parameter":{"value":{"owner_address":"TKHuVq1oKVruCGLvqVexFs6dawKv6fQgFs","contract_address":"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t","data":"a9059cbb000000000000000000000000e6425aee6f0266dd570bb4f1bc22e94fb121bd40000000000000000000000000000000000000000000000000000003a352944000"},"type_url":"type.googleapis.com/protocol.TriggerSmartContract"},"type":"TriggerSmartContract"}],"timestamp":1796744001037},"ret":[{"contractRet":"SUCCESS"}],"txID":"24648f60304b733f6fa449e9541f89bba641c121e18b0501224ef2afc81d952b"}"""
         );
 
-        (IReadOnlyList<TransferParty> parties, bool complete) = ChainReader.ParseTronTransfer(transaction)!.Value;
+        (IReadOnlyList<TransferParty> parties, bool complete, _) = ChainReader.ParseTronTransfer(transaction)!.Value;
 
         complete.Should().BeTrue();
         parties.Should().Equal(

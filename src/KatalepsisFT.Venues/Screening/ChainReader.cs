@@ -150,7 +150,7 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
             new { jsonrpc = "2.0", id = 1, method = "eth_getTransactionReceipt", @params = new object[] { hash } },
         ];
         // Nothing in a hash says which chain it is on, so every chain is asked at once.
-        (EvmChain Chain, (IReadOnlyList<TransferParty> Parties, bool Complete)? Found, string? Failed)[] answers = await Task.WhenAll(
+        (EvmChain Chain, (IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread)? Found, string? Failed)[] answers = await Task.WhenAll(
             ChainData.EvmChains.Select(async chain =>
             {
                 try
@@ -174,12 +174,12 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
                     }
                 }
 
-                async Task<(IReadOnlyList<TransferParty> Parties, bool Complete)?> AskAsync(string url) => ParseEvmTransfer(await PostAsync(url, calls, "the node", cancellationToken));
+                async Task<(IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread)?> AskAsync(string url) => ParseEvmTransfer(await PostAsync(url, calls, "the node", cancellationToken));
             })
         );
         if (answers.FirstOrDefault(a => a.Found is not null) is { Found: { } transfer } on)
         {
-            return new TransferParties(ScreeningNetwork.Evm, on.Chain.Name, transfer.Parties, transfer.Complete);
+            return new TransferParties(ScreeningNetwork.Evm, on.Chain.Name, transfer.Parties, transfer.Complete, transfer.Unread);
         }
 
         // "Not found" is only said when every chain said so: the transaction may be on the one that did not answer.
@@ -192,8 +192,11 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
     /// <summary>
     /// The addresses of a transaction from a node's two answers about it: who sent it, what it was sent to, and both
     /// sides of every token transfer it caused. Null when the node does not know the transaction.
+    /// A plain send and a token transfer are read completely. Any other call of a contract may pass the chain's own
+    /// coin on to addresses that appear in no event, and the public nodes do not trace calls, so it is reported as
+    /// not read completely. A plain send to a contract that forwards what it receives is read as a send to that contract.
     /// </summary>
-    public static (IReadOnlyList<TransferParty> Parties, bool Complete)? ParseEvmTransfer(JsonElement answers)
+    public static (IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread)? ParseEvmTransfer(JsonElement answers)
     {
         if (answers.ValueKind != JsonValueKind.Array)
         {
@@ -231,6 +234,15 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
         parties.Add(Text(transaction, "from"), "Sender");
         parties.Add(Text(transaction, "to"), "Recipient");
         parties.Add(Text(receipt, "contractAddress"), "Contract created");
+        string? input = Text(transaction, "input");
+        bool plainSend = input is "0x" or "";
+        // transfer(to, amount) and transferFrom(from, to, amount): the token's event names both sides.
+        bool tokenTransfer = input is not null && (input.StartsWith("0xa9059cbb", StringComparison.OrdinalIgnoreCase) || input.StartsWith("0x23b872dd", StringComparison.OrdinalIgnoreCase));
+        if (!plainSend && !tokenTransfer)
+        {
+            parties.NotAll("This transaction calls a contract, and coins the contract passed on inside the call cannot be read from the public nodes.");
+        }
+
         if (receipt.TryGetProperty("logs", out JsonElement logs) && logs.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement log in logs.EnumerateArray())
@@ -256,12 +268,12 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
             return null;
         }
 
-        (IReadOnlyList<TransferParty> parties, bool complete) = ParseBitcoinTransfer(transaction);
-        return new TransferParties(ScreeningNetwork.Bitcoin, "Bitcoin", parties, complete);
+        (IReadOnlyList<TransferParty> parties, bool complete, string? unread) = ParseBitcoinTransfer(transaction);
+        return new TransferParties(ScreeningNetwork.Bitcoin, "Bitcoin", parties, complete, unread);
     }
 
     /// <summary>The addresses coins came from and went to. An output that pays no address (data, or a raw script) has none to check.</summary>
-    public static (IReadOnlyList<TransferParty> Parties, bool Complete) ParseBitcoinTransfer(JsonElement transaction)
+    public static (IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread) ParseBitcoinTransfer(JsonElement transaction)
     {
         if (!transaction.TryGetProperty("vin", out JsonElement inputs) || !transaction.TryGetProperty("vout", out JsonElement outputs) || inputs.ValueKind != JsonValueKind.Array || outputs.ValueKind != JsonValueKind.Array)
         {
@@ -289,7 +301,7 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
     {
         using HttpRequestMessage request = new(HttpMethod.Post, $"{ChainData.TronApiUrl}/wallet/gettransactionbyid") { Content = JsonContent.Create(new { value = hash, visible = true }) };
         (_, JsonElement? answer) = await SendAsync(request, "Tron", cancellationToken);
-        return answer is { } transaction && ParseTronTransfer(transaction) is { } transfer ? new TransferParties(ScreeningNetwork.Tron, "Tron", transfer.Parties, transfer.Complete) : null;
+        return answer is { } transaction && ParseTronTransfer(transaction) is { } transfer ? new TransferParties(ScreeningNetwork.Tron, "Tron", transfer.Parties, transfer.Complete, transfer.Unread) : null;
     }
 
     /// <summary>
@@ -297,7 +309,7 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
     /// send and a token transfer are read completely. Any other call of a contract may move tokens between addresses
     /// that are not in the transaction itself, so it is reported as not read completely.
     /// </summary>
-    public static (IReadOnlyList<TransferParty> Parties, bool Complete)? ParseTronTransfer(JsonElement transaction)
+    public static (IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread)? ParseTronTransfer(JsonElement transaction)
     {
         if (transaction.ValueKind != JsonValueKind.Object)
         {
@@ -315,7 +327,6 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
         }
 
         Parties parties = new();
-        bool complete = true;
         foreach (JsonElement contract in contracts.EnumerateArray())
         {
             string type = Text(contract, "type") ?? string.Empty;
@@ -341,12 +352,11 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
             }
             else if (type is not ("TransferContract" or "TransferAssetContract"))
             {
-                complete = false;
+                parties.NotAll("This transaction calls a contract, and what the contract moved inside the call is not read.");
             }
         }
 
-        (IReadOnlyList<TransferParty> read, bool all) = parties.Result();
-        return (read, all && complete);
+        return parties.Result();
     }
 
     /// <summary>A Tron address as people write it, from the 32-byte word a contract call carries it in.</summary>
@@ -374,7 +384,7 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
     {
         private readonly List<(string Address, List<string> Roles)> _found = [];
         private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
-        private bool _more;
+        private string? _unread;
 
         public void Add(string? address, string role)
         {
@@ -393,7 +403,7 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
             }
             else if (_found.Count >= MostParties)
             {
-                _more = true;
+                _unread = $"This transfer touches more addresses than are read ({MostParties}).";
             }
             else
             {
@@ -402,7 +412,10 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
             }
         }
 
-        public (IReadOnlyList<TransferParty> Parties, bool Complete) Result() => (_found.Select(p => new TransferParty(p.Address, string.Join(", ", p.Roles))).ToList(), !_more);
+        /// <summary>Says that the transfer may involve addresses that could not be read, and why.</summary>
+        public void NotAll(string why) => _unread ??= why;
+
+        public (IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread) Result() => (_found.Select(p => new TransferParty(p.Address, string.Join(", ", p.Roles))).ToList(), _unread is null, _unread);
     }
 
     // ---------------------------------------------------------------- plumbing

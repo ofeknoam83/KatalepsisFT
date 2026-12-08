@@ -122,6 +122,9 @@ public class ScreeningCheck
     public DateTimeOffset? ReviewedAt { get; set; }
     public List<ScreeningAction> Actions { get; set; } = [];
 
+    /// <summary>Changes on every save, so two people deciding the same review at the same moment cannot both succeed.</summary>
+    public uint Version { get; set; }
+
     public bool WaitsForReview => State == ScreeningState.Flagged && Review == ReviewState.Open;
 
     public ScreeningAction Record(ScreeningActionKind kind, DateTimeOffset at, int? userId, string? userName, string? note = null)
@@ -190,4 +193,10 @@ public class SanctionsList
     /// <summary>Why the latest attempt failed; null when it worked.</summary>
     public string? Error { get; set; }
     public int Addresses { get; set; }
+
+    /// <summary>
+    /// Earlier checks have been matched against every address first seen up to this time. Addresses seen later still
+    /// wait for that, whichever process loaded them and however often the work was interrupted.
+    /// </summary>
+    public DateTimeOffset? RecheckedThrough { get; set; }
 }

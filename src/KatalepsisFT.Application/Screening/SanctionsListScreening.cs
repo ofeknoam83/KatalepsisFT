@@ -137,6 +137,29 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         return new ListRefresh(true, newKeys.ToList(), null);
     }
 
+    /// <summary>
+    /// The addresses first seen since earlier checks were last matched against the list, and the time they reach up
+    /// to; null when there are none. They wait here until <see cref="AcknowledgeAsync"/>, whichever process loaded
+    /// them and whatever happened to it afterwards.
+    /// </summary>
+    public async Task<(IReadOnlyList<string> Keys, DateTimeOffset Through)?> PendingAsync(CancellationToken cancellationToken)
+    {
+        DateTimeOffset? done = (await StateAsync(cancellationToken))?.RecheckedThrough;
+        var pending = await database.SanctionedAddresses.AsNoTracking().Where(a => a.List == source.Name && (done == null || a.FirstSeenAt > done)).Select(a => new { a.AddressKey, a.FirstSeenAt }).ToListAsync(cancellationToken);
+        return pending.Count == 0 ? null : (pending.Select(a => a.AddressKey).Distinct(StringComparer.Ordinal).ToList(), pending.Max(a => a.FirstSeenAt));
+    }
+
+    /// <summary>Records that earlier checks have been matched against every address first seen up to this time.</summary>
+    public async Task AcknowledgeAsync(DateTimeOffset through, CancellationToken cancellationToken)
+    {
+        SanctionsList? state = await database.SanctionsLists.FirstOrDefaultAsync(l => l.Name == source.Name, cancellationToken);
+        if (state is not null && (state.RecheckedThrough is not { } done || done < through))
+        {
+            state.RecheckedThrough = through;
+            await database.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     private async Task RecordAttemptAsync(string? error, int? addresses, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
@@ -156,6 +179,33 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         }
 
         await database.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Runs again the stored checks that involve an address listed since they were made. What is still to do is read from
+/// the database every time, so it does not matter which process loaded the list or whether an earlier run was cut short.
+/// </summary>
+public sealed class ListChangeRescreening(SanctionsListStore lists, ScreeningService screening, TimeProvider clock)
+{
+    /// <summary>A check that cannot be run again is tried for this long. After that it stays "could not screen" on the screen and the newer listings are not held up behind it.</summary>
+    public static readonly TimeSpan TryFor = TimeSpan.FromDays(3);
+
+    /// <returns>How many addresses were new, how many checks were run again, and how many of those could not be; null when nothing waited.</returns>
+    public async Task<(int Addresses, int Again, int Failed)?> RunAsync(CancellationToken cancellationToken)
+    {
+        if (await lists.PendingAsync(cancellationToken) is not { } pending)
+        {
+            return null;
+        }
+
+        (int again, int failed) = await screening.RecheckNewlyListedAsync(pending.Keys, cancellationToken);
+        if (failed == 0 || clock.GetUtcNow() - pending.Through > TryFor)
+        {
+            await lists.AcknowledgeAsync(pending.Through, cancellationToken);
+        }
+
+        return (pending.Keys.Count, again, failed);
     }
 }
 
@@ -219,7 +269,9 @@ public sealed class SanctionsListScreening(IFtDbContext database, SanctionsListS
         if (findings.Count == 0 && !transfer.Complete)
         {
             // Nothing found among the addresses that were read says nothing about the ones that were not.
-            throw new ScreeningException($"This transfer touches more addresses than are read ({parties.Count} were); it cannot be screened completely.");
+            throw new ScreeningException(
+                $"{transfer.Unread ?? "This transfer touches more addresses than are read."} None of the {parties.Count} addresses that were read is listed, but it cannot be screened completely."
+            );
         }
 
         string summary =

@@ -35,7 +35,7 @@ public sealed partial class OfacSdnList(HttpClient http) : ISanctionsListSource
         Dictionary<string, StringBuilder> more = [];
         foreach (List<string> row in Rows(remarks))
         {
-            if (row.Count >= 2)
+            if (row.Count >= 2 && int.TryParse(row[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {
                 string number = row[0].Trim();
                 if (!more.TryGetValue(number, out StringBuilder? text))
@@ -45,6 +45,12 @@ public sealed partial class OfacSdnList(HttpClient http) : ISanctionsListSource
 
                 text.Append(row[1]);
             }
+        }
+
+        // Addresses are in the remarks, and long remarks carry on in this file. Without it the list would load, shorter, and nothing would say so.
+        if (more.Count == 0)
+        {
+            throw new ScreeningException("OFAC answered with a file of continued remarks that has none in it, so the list cannot be read completely.");
         }
 
         List<ListedAddress> addresses = [];

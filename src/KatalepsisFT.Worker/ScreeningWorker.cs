@@ -22,6 +22,7 @@ public sealed class ScreeningWorker(IServiceScopeFactory scopes, TimeProvider cl
             try
             {
                 await RefreshListAsync(stoppingToken);
+                await RescreenAsync(stoppingToken);
                 await CheckWalletsAsync(stoppingToken);
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -42,14 +43,27 @@ public sealed class ScreeningWorker(IServiceScopeFactory scopes, TimeProvider cl
         }
 
         ListRefresh refresh = await lists.RefreshAsync(stoppingToken);
-        if (!refresh.Loaded)
+        if (refresh.Loaded)
+        {
+            logger.LogInformation("The {List} list was loaded: {New} addresses it did not name before.", lists.Name, refresh.NewKeys.Count);
+        }
+        else
         {
             logger.LogWarning("The {List} list could not be loaded: {Error}", lists.Name, refresh.Error);
-            return;
         }
+    }
 
-        int again = await scope.ServiceProvider.GetRequiredService<ScreeningService>().RecheckNewlyListedAsync(refresh.NewKeys, stoppingToken);
-        logger.LogInformation("The {List} list was loaded: {New} addresses it did not name before, {Again} stored checks run again.", lists.Name, refresh.NewKeys.Count, again);
+    /// <summary>
+    /// Every round, not only after a load here: the web service loads the list too when a check finds none, and a
+    /// round that was cut short leaves its work waiting.
+    /// </summary>
+    private async Task RescreenAsync(CancellationToken stoppingToken)
+    {
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        if (await scope.ServiceProvider.GetRequiredService<ListChangeRescreening>().RunAsync(stoppingToken) is { } done)
+        {
+            logger.LogInformation("{New} newly listed addresses: {Again} stored checks run again, {Failed} of them could not be and wait for the next round.", done.Addresses, done.Again, done.Failed);
+        }
     }
 
     private async Task CheckWalletsAsync(CancellationToken stoppingToken)

@@ -60,4 +60,10 @@ public interface IFtDbContext
     /// or any other: a second caller waits for the first to finish. Everything saved inside is kept or dropped together.
     /// </summary>
     Task<T> WithManagerLockAsync<T>(int managerAccountId, Func<Task<T>> work, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs the work as one transaction that no other caller of this method for the same fund can overlap, in this
+    /// process or any other. For "add it unless it is there" on something of the fund's that has no unique key.
+    /// </summary>
+    Task<T> WithFundLockAsync<T>(int fundId, Func<Task<T>> work, CancellationToken cancellationToken);
 }

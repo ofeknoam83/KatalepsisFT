@@ -22,6 +22,9 @@ internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<Scr
         check.HasIndex(x => new { x.FundId, x.RequestedAt });
         check.HasIndex(x => new { x.FundId, x.State, x.Review });
         check.HasIndex(x => x.ConnectionId);
+        // A wallet has one automatic check, which each later check updates. Two processes that both find none cannot both add one.
+        check.HasIndex(x => x.ConnectionId, "ix_screening_checks_one_automatic_per_connection").IsUnique().HasFilter("automatic").HasDatabaseName("ix_screening_checks_one_automatic_per_connection");
+        check.Property(x => x.Version).IsRowVersion();
         check.HasOne(x => x.Fund).WithMany().HasForeignKey(x => x.FundId).OnDelete(DeleteBehavior.Cascade);
         // The record of a check outlives the wallet connection it was made for.
         check.HasOne<VenueConnection>().WithMany().HasForeignKey(x => x.ConnectionId).OnDelete(DeleteBehavior.SetNull);

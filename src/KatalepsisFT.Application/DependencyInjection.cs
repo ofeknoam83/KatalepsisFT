@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<Screening.SanctionsListStore>();
         services.AddScoped<Screening.IScreeningProvider, Screening.SanctionsListScreening>();
         services.AddScoped<Screening.ScreeningService>();
+        services.AddScoped<Screening.ListChangeRescreening>();
         return services;
     }
 }

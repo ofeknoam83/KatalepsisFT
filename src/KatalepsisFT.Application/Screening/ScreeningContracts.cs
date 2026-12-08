@@ -77,8 +77,9 @@ public interface ISanctionsListSource
 
 public sealed record TransferParty(string Address, string Role);
 
-/// <param name="Complete">False when the transfer touches more addresses than are read.</param>
-public sealed record TransferParties(ScreeningNetwork Network, string Chain, IReadOnlyList<TransferParty> Parties, bool Complete);
+/// <param name="Complete">False when the transfer may involve addresses that were not read.</param>
+/// <param name="Unread">Why it is not complete, as a sentence for a person.</param>
+public sealed record TransferParties(ScreeningNetwork Network, string Chain, IReadOnlyList<TransferParty> Parties, bool Complete, string? Unread = null);
 
 /// <param name="Listed">The addresses the list names, in lower case.</param>
 public sealed record OnChainListAnswer(string Chain, IReadOnlySet<string> Listed);

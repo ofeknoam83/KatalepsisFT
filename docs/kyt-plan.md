@@ -141,13 +141,15 @@ Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point, whenever
 - Bitcoin transfer `8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7` → "Sanctioned": one of its
   addresses is listed by OFAC.
 - One real transfer each on Ethereum, Base and Tron → "Not listed", with every address in the transfer shown.
+  Read again on Ethereum after the rule on contract calls (below) was added: a plain send and a token transfer
+  are read completely; a call of another contract is reported as not readable completely.
 - A hash no chain knows → refused in a sentence, and nothing recorded.
 - An Ethereum wallet and a Bitcoin wallet connected to a manager: each showed its result on Connections within
   one to five seconds.
 - A flagged check escalated on screen: the alert closed, and the audit trail shows who escalated it.
 - The defi worker reloaded the list and checked both wallets again.
 
-"Could not screen" was exercised in tests only (41 of them, on recorded answers), since the sources were up.
+"Could not screen" was exercised in tests only (52 of them, on recorded answers), since the sources were up.
 Nothing has run on Render yet.
 
 **Where the build differs from the plan below.**
@@ -165,13 +167,30 @@ Nothing has run on Render yet.
   a fund has a check to review.
 - Running a check and reviewing one are for Admins; everyone signed in can read the tab.
 - A flag is kept when a later check of the same wallet fails: it never turns into "could not screen" by itself.
+  It is lifted only by an answer every source took part in.
+
+**Changed after the code review of the pull request** (Copilot, 8 December 2026; each point has a test):
+
+- A flag that only the on-chain list gave is no longer lost when that list cannot be asked on a later check.
+- A contract call on an EVM chain is no longer read as complete (see the limits below).
+- The list is refused when OFAC's second file comes back empty or as something else, where before it would have
+  loaded with about half the addresses.
+- Re-screening after a listing no longer depends on the process that loaded the list: what is still to do is kept
+  in the database, tried every half hour, and given up after three days with the check left as "could not screen".
+  A transfer that cannot be read again keeps the addresses read before.
+- Two people deciding one review at the same moment: one decision is recorded, the other person is told.
+- A wallet has one automatic check and a fund one default rule, also when two processes act at the same moment.
+- The page always carries every connected wallet, however many flagged checks wait.
 
 **Limits of the sanctions-list provider.**
 
 - It finds an address that is itself listed. It does not trace: coins one step away from a listed address read
   "Not listed". The tab says so beside every result.
 - Solana transfers are not read (Solana addresses are checked). Bitcoin, Tron and seven EVM chains are.
-- A Tron contract call other than a token transfer, and any transfer touching more than 60 addresses, reads "could
+- A transaction that calls a contract, other than a plain token transfer, reads "could not screen" on the EVM
+  chains and on Tron unless a listed address is found in what could be read. A swap or a batch payment is such a
+  call: the contract can pass coins on to addresses that appear nowhere in what the public nodes return.
+- Any transfer touching more than 60 addresses reads "could
   not screen" unless a listed address is found in what could be read.
 - The free public nodes refuse some older transactions on BNB Chain, Base, Arbitrum and Optimism. A second node is
   asked; if neither answers the check reads "could not screen".

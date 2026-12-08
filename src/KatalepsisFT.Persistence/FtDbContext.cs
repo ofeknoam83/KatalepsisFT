@@ -25,7 +25,14 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
     /// <summary>The first half of the advisory lock key: keeps these locks apart from any other use of advisory locks.</summary>
     private const int ManagerBookLocks = 7301;
 
-    public async Task<T> WithManagerLockAsync<T>(int managerAccountId, Func<Task<T>> work, CancellationToken cancellationToken)
+    /// <summary>The first half of the key of a lock on a fund's own settings.</summary>
+    private const int FundLocks = 7302;
+
+    public Task<T> WithManagerLockAsync<T>(int managerAccountId, Func<Task<T>> work, CancellationToken cancellationToken) => WithLockAsync(ManagerBookLocks, managerAccountId, work, cancellationToken);
+
+    public Task<T> WithFundLockAsync<T>(int fundId, Func<Task<T>> work, CancellationToken cancellationToken) => WithLockAsync(FundLocks, fundId, work, cancellationToken);
+
+    private async Task<T> WithLockAsync<T>(int kind, int id, Func<Task<T>> work, CancellationToken cancellationToken)
     {
         // Already inside a transaction that holds the lock, or one the caller manages.
         if (Database.CurrentTransaction is not null)
@@ -35,7 +42,7 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
 
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await Database.BeginTransactionAsync(cancellationToken);
         // Held until the transaction ends, so it is released even if the work fails or the process dies.
-        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ManagerBookLocks}, {managerAccountId})", cancellationToken);
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({kind}, {id})", cancellationToken);
         T result = await work();
         await transaction.CommitAsync(cancellationToken);
         return result;

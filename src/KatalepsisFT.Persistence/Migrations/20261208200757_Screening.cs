@@ -42,7 +42,8 @@ namespace KatalepsisFT.Persistence.Migrations
                     loaded_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     attempted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     error = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    addresses = table.Column<int>(type: "integer", nullable: false)
+                    addresses = table.Column<int>(type: "integer", nullable: false),
+                    rechecked_through = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -77,7 +78,8 @@ namespace KatalepsisFT.Persistence.Migrations
                     assignee_user_id = table.Column<int>(type: "integer", nullable: true),
                     assignee_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     reviewed_by = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
-                    reviewed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    reviewed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
                 },
                 constraints: table =>
                 {
@@ -146,6 +148,13 @@ namespace KatalepsisFT.Persistence.Migrations
                 name: "ix_screening_checks_connection_id",
                 table: "screening_checks",
                 column: "connection_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_screening_checks_one_automatic_per_connection",
+                table: "screening_checks",
+                column: "connection_id",
+                unique: true,
+                filter: "automatic");
 
             migrationBuilder.CreateIndex(
                 name: "ix_screening_checks_fund_id_requested_at",

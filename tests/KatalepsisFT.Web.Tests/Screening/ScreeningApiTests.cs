@@ -84,7 +84,18 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         Chains.OnChainList.Clear();
         Chains.OnChainList.Add(Lazarus.ToLowerInvariant());
         Chains.Transfers.Clear();
-        await ReloadListAsync();
+        // The stored copy starts again too: a list an earlier test made longer would make this one look implausibly short,
+        // and checks an earlier test left would be run again when this one changes the list.
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+            await stored.ScreeningChecks.ExecuteDeleteAsync();
+            await stored.SanctionedAddresses.ExecuteDeleteAsync();
+            await stored.SanctionsLists.ExecuteDeleteAsync();
+        }
+
+        (await ReloadListAsync()).Loaded.Should().BeTrue();
+        await RescreenAsync();
         _admin = await SignInAsync(Roles.Admin);
     }
 
@@ -95,6 +106,13 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
     {
         using IServiceScope scope = _app!.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<SanctionsListStore>().RefreshAsync(CancellationToken.None);
+    }
+
+    /// <summary>Runs again the stored checks that involve an address listed since, as the worker does every round.</summary>
+    private static async Task<(int Addresses, int Again, int Failed)?> RescreenAsync()
+    {
+        using IServiceScope scope = _app!.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ListChangeRescreening>().RunAsync(CancellationToken.None);
     }
 
     private async Task<HttpClient> SignInAsync(string role)
@@ -455,11 +473,8 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         // OFAC lists the address; the next daily load sees it.
         Ofac.Listed.Add(new ListedAddress("ETH", later.ToUpperInvariant().Replace("0X", "0x"), "LATER LISTED LTD", 60001, "CYBER2"));
         ListRefresh refresh = await ReloadListAsync();
-        int again;
-        using (IServiceScope scope = _app!.Services.CreateScope())
-        {
-            again = await scope.ServiceProvider.GetRequiredService<ScreeningService>().RecheckNewlyListedAsync(refresh.NewKeys, CancellationToken.None);
-        }
+        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
+        (int Addresses, int Again, int Failed)? nothingLeft = await RescreenAsync();
 
         ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
         // Later still, the sources fail. What is flagged stays flagged.
@@ -475,13 +490,190 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         transfer.State.Should().Be(ScreeningState.Clear);
         wallet.Screening!.State.Should().Be(ScreeningState.Clear);
         refresh.NewKeys.Should().Equal(later);
-        again.Should().Be(3);
+        rescreened.Should().Be((1, 3, 0));
+        nothingLeft.Should().BeNull();
         page.Checks.Where(c => c.Id != untouched.Id).Should().OnlyContain(c => c.State == ScreeningState.Flagged && c.Review == ReviewState.Open);
         page.Checks.Single(c => c.Id == address.Id).Actions.Last().Should().BeEquivalentTo(new { Kind = ScreeningActionKind.ResultChanged, UserName = (string?)null, Note = "Listed by OFAC: LATER LISTED LTD (programme CYBER2)." });
         page.Checks.Single(c => c.Id == untouched.Id).State.Should().Be(ScreeningState.Clear);
         (await ScreeningAlertsAsync(fundId)).Should().ContainSingle().Which.Value.Should().Be(3m);
         failedRecheck.State.Should().Be(ScreeningState.Flagged);
-        failedRecheck.Actions.Last().Note.Should().StartWith("Could not be checked again; the flag stands.");
+        failedRecheck.Actions.Last().Note.Should().StartWith("Could not be checked again completely; the flag stands.");
+    }
+
+    [Fact]
+    public async Task AFlagOnlyTheOnChainListGave_IsKeptWhileThatListCannotBeAsked_AndLiftedOnlyByAnAnswerItTookPartIn()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string onChainOnly = "0x00000000000000000000000000000000000000b2";
+        Chains.OnChainList.Add(onChainOnly);
+        ScreeningCheckDto flagged = await CheckAsync(fundId, onChainOnly);
+
+        // OFAC's own list does not name it, so without the on-chain list the provider has nothing against it.
+        Chains.ListFailure = new ScreeningException("Ethereum did not answer.");
+        ScreeningCheckDto withoutChain = await ActAsync(flagged.Id, "again");
+        int alertsMeanwhile = (await ScreeningAlertsAsync(fundId)).Count;
+        Chains.ListFailure = null;
+        Chains.OnChainList.Remove(onChainOnly);
+        ScreeningCheckDto delisted = await ActAsync(flagged.Id, "again");
+
+        withoutChain.State.Should().Be(ScreeningState.Flagged);
+        withoutChain.Review.Should().Be(ReviewState.Open);
+        withoutChain.Findings.Should().ContainSingle();
+        withoutChain.Actions.Last().Note.Should().StartWith("Could not be checked again completely; the flag stands. On-chain sanctions list: Could not be asked this time");
+        alertsMeanwhile.Should().Be(1);
+        delisted.State.Should().Be(ScreeningState.Clear);
+        delisted.Review.Should().Be(ReviewState.NotNeeded);
+        (await ScreeningAlertsAsync(fundId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ATransferThatCannotBeReadAgain_KeepsItsAddresses_AndALaterListingOfOneWaitsUntilItIsFound()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000da";
+        string hash = "0x" + new string('e', 64);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(Clean.ToLowerInvariant(), "Sender"), new TransferParty(later, "Recipient")], true);
+        ScreeningCheckDto transfer = await CheckAsync(fundId, hash);
+
+        Chains.TransferFailure = new ScreeningException("Ethereum did not answer.");
+        ScreeningCheckDto unread = await ActAsync(transfer.Id, "again");
+        // OFAC lists the recipient. The list is loaded by a check on the web service, which runs nothing again itself.
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60002, "CYBER2"));
+        await ReloadListAsync();
+        (int Addresses, int Again, int Failed)? whileDown = await RescreenAsync();
+        (int Addresses, int Again, int Failed)? stillWaiting = await RescreenAsync();
+        Chains.TransferFailure = null;
+        (int Addresses, int Again, int Failed)? onceBack = await RescreenAsync();
+        (int Addresses, int Again, int Failed)? nothingLeft = await RescreenAsync();
+        ScreeningCheckDto found = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+
+        transfer.State.Should().Be(ScreeningState.Clear);
+        unread.State.Should().Be(ScreeningState.CouldNotScreen);
+        unread.Parties.Select(p => p.Address).Should().Equal(Clean.ToLowerInvariant(), later);
+        whileDown.Should().Be((1, 1, 1));
+        stillWaiting.Should().Be((1, 1, 1));
+        onceBack.Should().Be((1, 1, 0));
+        nothingLeft.Should().BeNull();
+        found.State.Should().Be(ScreeningState.Flagged);
+        found.Review.Should().Be(ReviewState.Open);
+    }
+
+    [Fact]
+    public async Task ATransferWithANewlyListedAddress_ThatNoChainKnowsAnyMore_StopsReadingNotListed()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000db";
+        string hash = "0x" + new string('d', 64);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(later, "Recipient")], true);
+        ScreeningCheckDto transfer = await CheckAsync(fundId, hash);
+
+        Chains.Transfers.Clear();
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60003, "CYBER2"));
+        await ReloadListAsync();
+        await RescreenAsync();
+        ScreeningCheckDto after = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+
+        transfer.State.Should().Be(ScreeningState.Clear);
+        after.State.Should().Be(ScreeningState.CouldNotScreen);
+        after.Parties.Should().ContainSingle().Which.Address.Should().Be(later);
+    }
+
+    [Fact]
+    public async Task TwoDecisionsOnOneReviewAtTheSameMoment_OnlyOneIsRecorded()
+    {
+        (int fundId, _) = await NewFundAsync();
+        ScreeningCheckDto flagged = await CheckAsync(fundId, Lazarus);
+        ScreeningCheckDto other = await CheckAsync(fundId, Lazarus);
+
+        // Through the service: whichever arrives second is refused, whether it read the review before or after the first was saved.
+        HttpResponseMessage[] answers = await Task.WhenAll(
+            _admin.PostAsJsonAsync($"/api/screenings/{flagged.Id}/clear", new { note = "Our own cold wallet, mislabelled." }, Json),
+            _admin.PostAsJsonAsync($"/api/screenings/{flagged.Id}/escalate", new { note = "To the compliance officer." }, Json)
+        );
+        ScreeningCheckDto decided = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single(c => c.Id == flagged.Id);
+        // And underneath: a save made from a copy read before someone else's decision does not go through.
+        using IServiceScope scope = _app!.Services.CreateScope();
+        FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+        ScreeningCheck stale = await stored.ScreeningChecks.SingleAsync(c => c.Id == other.Id);
+        await ActAsync(other.Id, "escalate");
+        stale.Review = ReviewState.Cleared;
+        Func<Task> save = () => stored.SaveChangesAsync();
+
+        answers.Select(a => a.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        decided.Actions.Count(a => a.Kind is ScreeningActionKind.Cleared or ScreeningActionKind.Escalated).Should().Be(1);
+        await save.Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
+    [Fact]
+    public async Task ChecksThatFinishTogether_GiveTheFundOneRuleForFlaggedChecks_AndAWalletOneCheck()
+    {
+        (int fundId, int managerId) = await NewFundAsync();
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => CheckAsync(fundId, Lazarus)));
+        ConnectionDto wallet = await AddWalletAsync(managerId, Clean);
+        using IServiceScope scope = _app!.Services.CreateScope();
+        FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+        stored.ScreeningChecks.Add(
+            new ScreeningCheck
+            {
+                FundId = fundId,
+                ConnectionId = wallet.Id,
+                Kind = ScreeningKind.Address,
+                Network = ScreeningNetwork.Evm,
+                Reference = Clean,
+                Provider = "Sanctions lists",
+                Summary = "A second process that found no check for this wallet.",
+                Automatic = true,
+                RequestedAt = DateTimeOffset.UtcNow,
+            }
+        );
+        Func<Task> second = () => stored.SaveChangesAsync();
+
+        (await Get<AlertRulesDto>($"/api/funds/{fundId}/alert-rules")).Rules.Should().ContainSingle(r => r.Metric == AlertMetric.FlaggedChecksWaitingForReview);
+        await second.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task ConnectedWallets_AreAlwaysOnThePage_HoweverManyFlagsWait_AndALongNameDoesNotStopTheCheck()
+    {
+        NewFundRequest request = new($"Fund {Guid.NewGuid():N}", null, [new NewSleeveRequest("Directional", MandateType.Directional, [new NewManagerRequest(new string('M', 200), 1_000_000m)])]);
+        int fundId = (await (await _admin.PostAsJsonAsync("/api/funds", request, Json)).Content.ReadFromJsonAsync<FundCreatedDto>(Json))!.Id;
+        int managerId = (await Get<ConnectionsDto>($"/api/funds/{fundId}/connections")).Managers.Single().Id;
+        Wallet.SnapshotsByKey[Clean] = new VenueSnapshot(DateTimeOffset.UtcNow, [new VenuePosition(InstrumentType.Cash, "USDC", 1_000m, 1m)], 1_000m);
+        HttpResponseMessage connected = await _admin.PostAsJsonAsync("/api/connections", new AddConnectionRequest(managerId, Venue.EvmWallet, new string('L', 100), Clean, null, null), Json);
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+            stored.ScreeningChecks.AddRange(
+                Enumerable
+                    .Range(0, ScreeningService.MaxListed + 1)
+                    .Select(i => new ScreeningCheck
+                    {
+                        FundId = fundId,
+                        Kind = ScreeningKind.Address,
+                        Network = ScreeningNetwork.Evm,
+                        Reference = $"0x{i:x40}",
+                        Provider = "Sanctions lists",
+                        Summary = "Listed.",
+                        State = ScreeningState.Flagged,
+                        Sanctioned = true,
+                        Review = ReviewState.Open,
+                        RequestedBy = "someone",
+                        RequestedAt = DateTimeOffset.UtcNow,
+                        CheckedAt = DateTimeOffset.UtcNow,
+                    })
+            );
+            await stored.SaveChangesAsync();
+        }
+
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+
+        connected.StatusCode.Should().Be(HttpStatusCode.OK, await connected.Content.ReadAsStringAsync());
+        page.Truncated.Should().BeTrue();
+        page.Checks.Should().HaveCount(ScreeningService.MaxListed + 1);
+        ScreeningCheckDto wallet = page.Checks.Single(c => c.Automatic);
+        wallet.State.Should().Be(ScreeningState.Clear);
+        wallet.Subject.Should().HaveLength(300).And.StartWith("MMMM").And.EndWith("LLLL");
     }
 
     [Fact]

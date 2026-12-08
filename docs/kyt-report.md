@@ -38,7 +38,7 @@ Input that is neither an address nor a hash, or a hash no chain knows, is refuse
 
 ## 2. How it was checked
 
-Tests: 574 pass in the whole solution, 41 of them new for screening, on recorded answers from each source
+Tests: 585 pass in the whole solution, 52 of them new for screening, on recorded answers from each source
 (`tests/KatalepsisFT.Venues.Tests/ScreeningSourceTests.cs`, `tests/KatalepsisFT.Web.Tests/Screening/ScreeningApiTests.cs`).
 
 Against the real sources, from the application running in the build environment on 8 December 2026:
@@ -50,6 +50,7 @@ Against the real sources, from the application running in the build environment 
 | A clean Ethereum address | Not listed |
 | Bitcoin transfer `8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7` | Sanctioned: one of its addresses is listed by OFAC |
 | One real transfer each on Ethereum, Base and Tron | Not listed, with every address in the transfer shown |
+| On Ethereum, after the code review's fixes: a plain send, a token transfer, a swap | The first two read completely; the swap is reported as not readable completely |
 | A hash no chain knows | Refused, nothing recorded |
 | An Ethereum wallet and a Bitcoin wallet connected to a manager | Result on Connections within one to five seconds |
 | Escalating a flagged check on screen | The alert closed; the audit trail shows who escalated |
@@ -101,12 +102,26 @@ Sign in as an Admin.
 |---|---|
 | Direct listing only, no tracing | Coins one step from a listed address read "Not listed". Use the two inputs above |
 | Solana transfers are not read | Do not paste a Solana transaction; it is refused with a sentence |
-| A Tron contract call other than a token transfer, or a transfer touching more than 60 addresses, reads "could not screen" unless a listed address is found | Avoid large exchange batch transactions as examples |
+| A transaction that calls a contract, other than a plain token transfer, reads "could not screen" unless a listed address is found: the contract can pass coins on to addresses the public nodes do not show. So does a transfer touching more than 60 addresses | Do not use a swap or a batch payment as an example. A plain send, a token transfer and any Bitcoin transaction are read completely |
 | Free public nodes refuse some older transactions on BNB Chain, Base, Arbitrum and Optimism; a second node is asked | Prefer Ethereum or Bitcoin examples |
 | The on-chain list does not exist on Base | Base addresses rest on OFAC's list alone; the answer says so |
 | OFAC's file has no listing date | An answer names the party, list and programme, not a date |
 | The alert measure is on a fund, not a sleeve or manager | None |
 | Only OFAC's list and the on-chain list are read; EU, UK and UN lists are not | Say "OFAC" when asked which lists. Which lists the fund must use is a question for its compliance officer |
+
+## 4a. After the code review
+
+Copilot reviewed the pull request on 8 December 2026 and raised eleven points. All eleven were real and are fixed,
+each with a test. The ones that change what a user sees:
+
+- A contract call on an EVM chain is no longer read as complete (first row of the table above).
+- A flag only the on-chain list gave is kept when that list cannot be asked on a later check.
+- Two people deciding one review at the same moment: one decision is recorded, the other person is told.
+- An earlier check involving an address listed later is found whichever process loaded the list, and is tried
+  again every half hour for three days if it cannot be read.
+
+The rest close gaps a user would not have seen until they went wrong: a half-read OFAC file, two checks for one
+wallet, two default rules for one fund, a page that dropped wallets behind many flags.
 
 ## 5. Release
 
