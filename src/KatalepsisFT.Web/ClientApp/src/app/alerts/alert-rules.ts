@@ -16,7 +16,7 @@ import { NzTagModule } from 'ng-zorro-antd/tag';
 import { Observable } from 'rxjs';
 import { SessionState } from '../core/session.state';
 import { AlertsApi } from './alerts.api';
-import { AlertMetric, AlertOperator, AlertRule, AlertSeverity, METRICS, SEVERITY_COLOR, SaveAlertRule } from './models';
+import { AlertMetric, AlertOperator, AlertRule, AlertSeverity, METRICS, SEVERITY_COLOR, SaveAlertRule, thresholdUnit } from './models';
 
 interface RuleForm {
   scope: FormControl<string>;
@@ -27,7 +27,6 @@ interface RuleForm {
   isEnabled: FormControl<boolean>;
 }
 
-const DAYS: AlertMetric = 'SlowestDaysToLiquidate';
 
 /** The conditions that raise alerts. Rules that follow a sleeve's mandate keep their condition; the rest are free to edit. */
 @Component({
@@ -113,7 +112,7 @@ const DAYS: AlertMetric = 'SlowestDaysToLiquidate';
               </nz-select>
             </nz-form-item>
             <nz-form-item>
-              <nz-form-label>{{ unit() === 'days' ? 'Days' : 'Percent' }}</nz-form-label>
+              <nz-form-label>{{ unit() === 'days' ? 'Days' : unit() === 'checks' ? 'Checks' : 'Percent' }}</nz-form-label>
               <nz-input-number formControlName="threshold" [nzStep]="1" style="width:100%" data-testid="rule-threshold" />
             </nz-form-item>
             <nz-form-item>
@@ -174,7 +173,7 @@ export class AlertRules {
     isEnabled: new FormControl(true, { nonNullable: true }),
   });
   private readonly metric = toSignal(this.form.controls.metric.valueChanges, { initialValue: this.form.controls.metric.value });
-  protected readonly unit = computed(() => (this.metric() === DAYS ? 'days' : 'percent'));
+  protected readonly unit = computed(() => thresholdUnit(this.metric()));
 
   protected open(rule: AlertRule | null): void {
     const first = this.data()?.scopes[0];
@@ -183,7 +182,7 @@ export class AlertRules {
       scope: rule ? `${rule.scopeKind}:${rule.scopeId}` : first ? `${first.kind}:${first.id}` : '',
       metric: rule?.metric ?? 'GrossExposureOverNav',
       operator: rule?.operator ?? 'Above',
-      threshold: rule ? (rule.metric === DAYS ? rule.threshold : Math.round(rule.threshold * 1e6) / 1e4) : 100,
+      threshold: rule ? (thresholdUnit(rule.metric) === 'percent' ? Math.round(rule.threshold * 1e6) / 1e4 : rule.threshold) : 100,
       severity: rule?.severity ?? 'Warning',
       isEnabled: rule?.isEnabled ?? true,
     });
@@ -205,7 +204,7 @@ export class AlertRules {
       scopeId: Number(scopeId),
       metric: value.metric,
       operator: value.operator,
-      threshold: value.metric === DAYS ? value.threshold : value.threshold / 100,
+      threshold: thresholdUnit(value.metric) === 'percent' ? value.threshold / 100 : value.threshold,
       severity: value.severity,
       isEnabled: value.isEnabled,
     };

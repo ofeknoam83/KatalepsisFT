@@ -189,7 +189,7 @@ export class BreachRegisterPanel {
 
   /** A limit or a figure as it is read: days for time to liquidate, a percentage for everything else. */
   protected figure(breach: Breach, value: number): string {
-    return breach.metric === 'SlowestDaysToLiquidate' ? `${value.toFixed(1)} days` : `${(value * 100).toFixed(1).replace('-', '−')}%`;
+    return breach.metric === 'SlowestDaysToLiquidate' ? `${value.toFixed(1)} days` : breach.metric === 'FlaggedChecksWaitingForReview' ? value.toFixed(0) : `${(value * 100).toFixed(1).replace('-', '−')}%`;
   }
 
   protected lasted(hours: number): string {

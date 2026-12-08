@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { REVIEW_LABEL, RESULT_COLOR, WalletScreening, resultLabel } from '../compliance/models';
 import { EditName } from '../shared/edit-name';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -74,7 +75,7 @@ const STATE_COLOR = { Live: 'green', Failed: 'red', Pending: 'blue', Disabled: '
                   <td><b>{{ row.manager }}</b> <span style="color:var(--kft-text-3)">· {{ row.sleeve }}</span></td>
                   <td>{{ row.venueName }}</td>
                   <td><app-edit-name [value]="row.label" [url]="'/api/connections/' + row.id + '/label'" what="this key or wallet" [maxlength]="100" /></td>
-                  <td class="nowrap">…{{ row.keyHint }} @if (!row.permissionsVerified) {<nz-tag nzColor="orange">Permissions unverified</nz-tag>}</td>
+                  <td class="nowrap">…{{ row.keyHint }} @if (!row.permissionsVerified) {<nz-tag nzColor="orange">Permissions unverified</nz-tag>}@if (row.screening; as screened) {<div style="margin-top:3px"><nz-tag [nzColor]="screenColor[screened.state]" [title]="'Sanctions screening: ' + screened.summary" data-testid="wallet-screening">{{ screenLabel(screened) }}</nz-tag></div>}</td>
                   <td>
                     <nz-tag [nzColor]="stateColor[row.state]">{{ row.state }}</nz-tag>
                     @if (row.lastError) {
@@ -158,6 +159,12 @@ export class FundConnectionsPage {
   private readonly funds = inject(FundsApi);
 
   protected readonly stateColor = STATE_COLOR;
+  protected readonly screenColor = RESULT_COLOR;
+
+  /** The wallet's screening result in a word or two; a flag someone has already decided about says so. */
+  protected screenLabel(screened: WalletScreening): string {
+    return screened.state === 'Flagged' && screened.review !== 'Open' ? `Sanctioned · ${REVIEW_LABEL[screened.review].toLowerCase()}` : resultLabel(screened);
+  }
   protected readonly page = pageData((params) => this.funds.overview(Number(params.get('fundId')), 'All'));
   protected readonly error = signal<string | null>(null);
   protected readonly formError = signal<string | null>(null);

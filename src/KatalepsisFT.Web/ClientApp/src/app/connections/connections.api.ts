@@ -1,3 +1,4 @@
+import { WalletScreening } from '../compliance/models';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
@@ -25,6 +26,8 @@ export interface Connection {
   reportedEquityUsd: number | null;
   transfersError: string | null;
   notes: string[];
+  /** For a wallet, what its address was last found to be; null for an exchange key or a wallet not checked yet. */
+  screening?: WalletScreening | null;
 }
 
 export interface Connections {

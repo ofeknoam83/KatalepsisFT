@@ -11,7 +11,8 @@ export type AlertMetric =
   | 'SlowestDaysToLiquidate'
   | 'ValueAtRiskOverNav'
   | 'DayReturn'
-  | 'LargestVenueOverNav';
+  | 'LargestVenueOverNav'
+  | 'FlaggedChecksWaitingForReview';
 
 export const METRICS: { value: AlertMetric; label: string }[] = [
   { value: 'GrossExposureOverNav', label: 'Gross exposure ÷ NAV' },
@@ -22,7 +23,13 @@ export const METRICS: { value: AlertMetric; label: string }[] = [
   { value: 'ValueAtRiskOverNav', label: '1-day value at risk ÷ NAV' },
   { value: 'DayReturn', label: 'Day return' },
   { value: 'LargestVenueOverNav', label: 'Largest share on one exchange or wallet type' },
+  { value: 'FlaggedChecksWaitingForReview', label: 'Flagged screening checks waiting for review' },
 ];
+
+/** What a rule's threshold is counted in: days to liquidate, a number of screening checks, or a percentage for everything else. */
+export function thresholdUnit(metric: AlertMetric): 'days' | 'checks' | 'percent' {
+  return metric === 'SlowestDaysToLiquidate' ? 'days' : metric === 'FlaggedChecksWaitingForReview' ? 'checks' : 'percent';
+}
 
 export interface AlertAction {
   kind: 'Raised' | 'Acknowledged' | 'Assigned' | 'Commented' | 'Snoozed' | 'Resolved' | 'Recovered';
