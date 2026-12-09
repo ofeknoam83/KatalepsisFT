@@ -1,0 +1,199 @@
+// Split out of ria-kit-layout.scss (Katalepsis Rest/ClientApp/src/app/ria/shared/ria-kit-layout.scss at commit 9847e4f, from "choice tiles" on)
+// because the Fund Terminal build caps a component stylesheet at 8 kB. Loaded by RiaKitStylesComponent; scoped under .ria.
+.ria {
+  // choice tiles (wizards, mode)
+  .ria-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 10px;
+
+    &.one {
+      grid-template-columns: 1fr;
+    }
+  }
+  .ria-tile {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    background: var(--kft-card);
+    cursor: pointer;
+
+    input[type='radio'],
+    input[type='checkbox'] {
+      margin: 3px 0 0;
+    }
+    .tn {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .td {
+      margin-top: 2px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    &.on {
+      border-color: var(--ria);
+      background: var(--kft-brand-soft);
+      box-shadow: 0 0 0 3px var(--ria-tint);
+    }
+    &.off {
+      opacity: 0.6;
+      background: #fafbfc;
+      cursor: not-allowed;
+    }
+  }
+
+  // misc
+  .ria-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ria-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+    padding: 2px 9px;
+    border-radius: 6px;
+    background: var(--kft-fill);
+    font-size: 12.5px;
+    color: var(--ink-2);
+
+    b {
+      font-weight: 600;
+      color: var(--ink);
+    }
+    &.g {
+      color: var(--ria);
+      background: var(--ok-bg);
+    }
+    &.code {
+      font-family: 'SFMono-Regular', Consolas, Menlo, monospace;
+      font-size: 11.5px;
+    }
+  }
+  .ria-empty {
+    padding: 28px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--muted);
+
+    .ei {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 26px;
+      color: var(--faint);
+    }
+  }
+  .ria-empty-line {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .ria-hint {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .ria-side-list {
+    display: flex;
+    flex-direction: column;
+
+    .li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 13.5px;
+
+      &:last-child {
+        border-bottom: none;
+      }
+      .lt {
+        color: var(--ink);
+      }
+      .ls {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .lx {
+        margin-left: auto;
+        text-align: right;
+      }
+    }
+  }
+  .ria-segs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--kft-fill);
+
+    button {
+      padding: 4px 12px;
+      border: 0;
+      border-radius: 6px;
+      background: none;
+      font: inherit;
+      font-size: 13px;
+      color: var(--ink-2);
+      cursor: pointer;
+
+      &.on {
+        background: var(--kft-card);
+        font-weight: 500;
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+    }
+  }
+  .ria-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .side-buy {
+    font-weight: 600;
+    color: var(--ok);
+  }
+  .side-sell {
+    font-weight: 600;
+    color: var(--bad);
+  }
+  .pos {
+    color: var(--ok);
+  }
+  .neg {
+    color: var(--bad);
+  }
+  .ria-ring {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+
+    > i {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--kft-card);
+      font-size: 13px;
+      font-style: normal;
+      font-weight: 600;
+      color: var(--ink);
+    }
+  }
+}

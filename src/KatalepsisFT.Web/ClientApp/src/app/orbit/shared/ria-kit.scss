@@ -1,0 +1,503 @@
+// Copied from Katalepsis Rest/ClientApp/src/app/ria/shared/ria-kit.scss at commit 9847e4f.
+// Styles of the design kit (components in shared/ria-kit.components.ts). Loaded once by RiaKitStylesComponent inside
+// the shell (ViewEncapsulation.None), so every rule is scoped under .ria like the shell stylesheet.
+.ria {
+  // Mapped to the Fund Terminal tokens (src/styles.less); this block is the one place the Orbit look is set.
+  --ria: var(--kft-brand);
+  --ria-tint: rgba(14, 127, 76, 0.1);
+  --ink: var(--kft-text);
+  --ink-2: var(--kft-text-2);
+  --muted: var(--kft-text-3);
+  --faint: #98a2b3;
+  --line: var(--kft-line);
+  --line-2: #d5d9e2;
+  --ok: var(--kft-up);
+  --ok-bg: var(--kft-up-soft);
+  --warn: var(--kft-warn);
+  --warn-bg: var(--kft-warn-soft);
+  --bad: var(--kft-down);
+  --bad-bg: var(--kft-down-soft);
+  --info: #175cd3;
+  --info-bg: #eff4ff;
+  font-family: var(--kft-font);
+  color: var(--kft-text);
+  font-variant-numeric: tabular-nums;
+
+  // page head
+  .ria-phead {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    margin-bottom: 18px;
+  }
+  .ria-phead-main {
+    min-width: 0;
+  }
+  .ria-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+
+    a {
+      color: var(--muted);
+    }
+    .sep {
+      color: var(--faint);
+    }
+    &:empty {
+      display: none;
+    }
+  }
+  .ria-ptitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    color: var(--ink);
+  }
+  .ria-pmeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--muted);
+
+    &:empty {
+      display: none;
+    }
+    .sep::before {
+      content: '·';
+      color: var(--faint);
+    }
+    b {
+      color: var(--ink);
+      font-weight: 500;
+    }
+  }
+  .ria-pacts {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    padding-top: 18px;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  // KPI
+  .ria-kp {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 92px;
+    height: 100%;
+    padding: 14px 16px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--kft-card);
+
+    .kl {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .kv {
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+
+      .u {
+        margin-left: 4px;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+    }
+    .ks {
+      overflow-wrap: anywhere;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 6px;
+      margin-top: auto;
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--muted);
+
+      &:empty {
+        display: none;
+      }
+    }
+    &.ok .kv {
+      color: var(--ok);
+    }
+    &.warn .kv {
+      color: var(--warn);
+    }
+    &.bad .kv {
+      color: var(--bad);
+    }
+    &.accent::before {
+      content: '';
+      position: absolute;
+      top: 12px;
+      bottom: 12px;
+      left: 0;
+      width: 3px;
+      border-radius: 3px;
+      background: var(--ria);
+    }
+    &.accent.warn::before {
+      background: var(--warn);
+    }
+    &.accent.bad::before {
+      background: var(--bad);
+    }
+    // The sparkline gets its own row under the figure.
+    .spark {
+      width: 100%;
+      height: 30px;
+      margin-top: 4px;
+
+      app-ria-sparkline,
+      svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+    }
+  }
+
+  // pills
+  .ria-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    vertical-align: middle;
+
+    .d {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    &.paper {
+      color: var(--kft-text-2);
+      background: var(--kft-fill);
+    }
+    &.testnet {
+      color: var(--warn);
+      background: var(--warn-bg);
+    }
+    &.live,
+    &.ok {
+      color: var(--ok);
+      background: var(--ok-bg);
+    }
+    &.warn {
+      color: var(--warn);
+      background: var(--warn-bg);
+    }
+    &.bad {
+      color: var(--bad);
+      background: var(--bad-bg);
+    }
+    &.info {
+      color: var(--info);
+      background: var(--info-bg);
+    }
+    &.neutral {
+      color: var(--ink-2);
+      background: var(--kft-fill);
+    }
+    &.demo {
+      color: #6f42c1;
+      background: #f1ecfb;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    &.outline {
+      color: var(--ink-2);
+      background: var(--kft-card);
+      border: 1px solid var(--line-2);
+      font-weight: 400;
+    }
+    &.lg {
+      height: 26px;
+      padding: 0 11px;
+      font-size: 13px;
+    }
+  }
+
+  // avatars and entities
+  .ria-av {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #fff;
+
+    &.round {
+      border-radius: 50%;
+    }
+    &.sm {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 10px;
+    }
+    &.lg {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      font-size: 15px;
+    }
+  }
+  .ria-ent {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+
+    .ria-ent-text {
+      min-width: 0;
+    }
+    .en {
+      overflow: hidden;
+      font-weight: 500;
+      color: var(--ink);
+      white-space: nowrap;
+      text-overflow: ellipsis;
+
+      a {
+        color: var(--ria);
+      }
+    }
+    .es {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+
+  // drift
+  .ria-dr {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+
+    .dv {
+      min-width: 54px;
+      text-align: right;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .dbar {
+      position: relative;
+      width: 70px;
+      height: 6px;
+      overflow: hidden;
+      border-radius: 3px;
+      background: var(--kft-fill);
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 1px;
+        background: var(--line-2);
+      }
+      i {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        border-radius: 3px;
+      }
+    }
+    &.in .dv,
+    &.in .dbar i {
+      color: var(--ok);
+    }
+    &.in .dbar i {
+      background: var(--ok);
+    }
+    &.edge .dv {
+      color: var(--warn);
+    }
+    &.edge .dbar i {
+      background: var(--warn);
+    }
+    &.out .dv {
+      color: var(--bad);
+    }
+    &.out .dbar i {
+      background: var(--bad);
+    }
+    &.na .dv {
+      font-weight: 400;
+      color: var(--faint);
+    }
+  }
+
+  // weights
+  .ria-wb {
+    display: flex;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--kft-fill);
+
+    i {
+      display: block;
+      height: 100%;
+    }
+    &.thin {
+      height: 6px;
+    }
+  }
+  .ria-wlegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--ink-2);
+
+    .sw {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      margin-right: 6px;
+      border-radius: 2px;
+      vertical-align: -1px;
+    }
+  }
+  .ria-track {
+    position: relative;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--kft-fill);
+
+    .a {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      border-radius: 4px;
+    }
+    .t {
+      position: absolute;
+      top: -3px;
+      width: 2px;
+      height: 14px;
+      background: var(--ink);
+      opacity: 0.55;
+    }
+  }
+
+  // checks
+  .ria-checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 8px 16px;
+  }
+  .ria-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--kft-card);
+
+    .ci {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      margin-top: 1px;
+      border-radius: 50%;
+      font-size: 11px;
+    }
+    .ct-wrap {
+      min-width: 0;
+    }
+    .ct {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .cd {
+      margin-top: 1px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cc {
+      flex: none;
+      margin-left: auto;
+      font-family: 'SFMono-Regular', Consolas, Menlo, monospace;
+      font-size: 10.5px;
+      color: var(--faint);
+    }
+    &.ok .ci {
+      color: var(--ok);
+      background: var(--ok-bg);
+    }
+    &.bad {
+      border-color: #f3c1bb;
+      background: #fff8f7;
+
+      .ci {
+        color: var(--bad);
+        background: var(--bad-bg);
+      }
+    }
+    &.info .ci {
+      color: var(--info);
+      background: var(--info-bg);
+    }
+  }
+}
