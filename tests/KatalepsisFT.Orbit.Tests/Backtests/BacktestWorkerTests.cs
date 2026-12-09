@@ -135,8 +135,12 @@ public sealed class BacktestWorkerTests : IDisposable
             });
         BacktestWorker worker = Worker();
 
-        await worker.StartAsync(CancellationToken.None);
-        await called.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // Changed from Katalepsis. Started from the thread pool, as a host starts it: started from the test itself, the
+        // worker's loop inherits xUnit's scheduler, which runs as many things at once as the machine has processors, and
+        // on a two-processor build machine it queued behind other tests for longer than this test waits. The wait is
+        // longer too, for the same machines.
+        await Task.Run(() => worker.StartAsync(CancellationToken.None));
+        await called.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await worker.StopAsync(CancellationToken.None);
 
         (await WaitForStatusAsync(queued, BacktestStatus.Failed)).ShouldBeTrue();
