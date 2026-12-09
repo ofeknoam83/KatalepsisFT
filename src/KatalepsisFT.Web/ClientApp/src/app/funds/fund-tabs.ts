@@ -53,6 +53,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       <a [routerLink]="['/funds', fundId(), 'liquidity']" routerLinkActive="on">Liquidity</a>
       <a [routerLink]="['/funds', fundId(), 'trading']" routerLinkActive="on" [title]="waiting() > 0 ? waiting() + (waiting() === 1 ? ' request is' : ' requests are') + ' waiting for approval' : ''">Trading@if (waiting() > 0) {<span class="count" data-testid="approvals-waiting">{{ waiting() }}</span>}</a>
       <a [routerLink]="['/funds', fundId(), 'alerts']" routerLinkActive="on">Alerts</a>
+      <a [routerLink]="['/funds', fundId(), 'compliance']" routerLinkActive="on">Compliance</a>
       <a [routerLink]="['/funds', fundId(), 'reports']" routerLinkActive="on">Reports</a>
       @if (isAdmin()) {
         <a [routerLink]="['/funds', fundId(), 'structure']" routerLinkActive="on">Structure</a>

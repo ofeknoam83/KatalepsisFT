@@ -11,6 +11,25 @@ using Npgsql;
 
 namespace KatalepsisFT.Web.Tests;
 
+/// <summary>Stands in for OFAC in tests that are not about screening: it never answers.</summary>
+internal sealed class NoSanctionsList : KatalepsisFT.Application.Screening.ISanctionsListSource
+{
+    public string Name => "OFAC SDN";
+
+    public Task<IReadOnlyList<KatalepsisFT.Application.Screening.ListedAddress>> LoadAsync(CancellationToken cancellationToken) =>
+        throw new KatalepsisFT.Application.Screening.ScreeningException("OFAC is not asked in tests.");
+}
+
+/// <summary>Stands in for public chains in tests that are not about screening: it never answers.</summary>
+internal sealed class NoChains : KatalepsisFT.Application.Screening.IChainReader
+{
+    public Task<KatalepsisFT.Application.Screening.OnChainListAnswer> AskSanctionsListAsync(IReadOnlyCollection<string> addresses, CancellationToken cancellationToken) =>
+        throw new KatalepsisFT.Application.Screening.ScreeningException("Chains are not asked in tests.");
+
+    public Task<KatalepsisFT.Application.Screening.TransferParties?> ReadTransferAsync(KatalepsisFT.Domain.Screening.ScreeningNetwork network, string hash, CancellationToken cancellationToken) =>
+        throw new KatalepsisFT.Application.Screening.ScreeningException("Chains are not asked in tests.");
+}
+
 /// <summary>
 /// A real Postgres database created for one test class and dropped afterwards. TEST_DATABASE_URL must point at a server
 /// where the user may create databases, for example postgresql://postgres:postgres@localhost:5432/postgres.
@@ -88,6 +107,12 @@ public sealed class TestDatabase : IAsyncLifetime
                 {
                     all.Remove(descriptor);
                 }
+            });
+            // Nor may one call OFAC or a chain: screening answers "could not screen" unless a test brings its own sources.
+            builder.ConfigureServices(all =>
+            {
+                all.AddScoped<KatalepsisFT.Application.Screening.ISanctionsListSource, NoSanctionsList>();
+                all.AddScoped<KatalepsisFT.Application.Screening.IChainReader, NoChains>();
             });
             if (services is not null)
             {

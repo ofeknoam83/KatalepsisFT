@@ -128,13 +128,18 @@ public static class AlertText
             AlertMetric.ValueAtRiskOverNav => "1-day value at risk ÷ NAV",
             AlertMetric.DayReturn => "Day return",
             AlertMetric.LargestVenueOverNav => Named("Largest share on one venue", subject),
+            AlertMetric.FlaggedChecksWaitingForReview => "Flagged screening checks waiting for review",
             _ => metric.ToString(),
         };
 
     public static string Figure(AlertMetric metric, decimal value) =>
-        metric == AlertMetric.SlowestDaysToLiquidate
-            ? value.ToString("0.0", CultureInfo.InvariantCulture) + " days"
-            : (value * 100m).ToString("0.0", CultureInfo.InvariantCulture).Replace("-", "−", StringComparison.Ordinal) + "%";
+        metric switch
+        {
+            AlertMetric.SlowestDaysToLiquidate => value.ToString("0.0", CultureInfo.InvariantCulture) + " days",
+            // A count of checks, not a share of anything.
+            AlertMetric.FlaggedChecksWaitingForReview => value.ToString("0", CultureInfo.InvariantCulture),
+            _ => (value * 100m).ToString("0.0", CultureInfo.InvariantCulture).Replace("-", "−", StringComparison.Ordinal) + "%",
+        };
 
     public static string Condition(AlertMetric metric, AlertOperator op, decimal threshold) => $"{(op == AlertOperator.Above ? "above" : "below")} {Figure(metric, threshold)}";
 

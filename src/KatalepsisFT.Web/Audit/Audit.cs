@@ -32,6 +32,7 @@ public sealed class AuditAttribute(string action) : Attribute
     public string? TradingAccount { get; init; }
     public string? Approval { get; init; }
     public string? Order { get; init; }
+    public string? Screening { get; init; }
 
     /// <summary>The request carries the trading account's id in a field called TradingAccountId.</summary>
     public bool TradingAccountFromBody { get; init; }
@@ -173,6 +174,11 @@ public sealed class AuditFilter(AuditLog audit, ILogger<AuditFilter> logger) : I
         if (mark.Order is not null && context.RouteData.Values.TryGetValue(mark.Order, out object? order) && long.TryParse(Convert.ToString(order, CultureInfo.InvariantCulture), out long orderId))
         {
             return await audit.OrderAsync(orderId, cancellationToken);
+        }
+
+        if (mark.Screening is not null && context.RouteData.Values.TryGetValue(mark.Screening, out object? check) && long.TryParse(Convert.ToString(check, CultureInfo.InvariantCulture), out long checkId))
+        {
+            return await audit.ScreeningAsync(checkId, cancellationToken);
         }
 
         if (Route(mark.Schedule) is int scheduleId)

@@ -32,6 +32,12 @@ public enum AlertMetric
 
     /// <summary>Share of NAV held on the single largest exchange or wallet type: how much one counterparty failing would touch.</summary>
     LargestVenueOverNav = 8,
+
+    /// <summary>
+    /// How many screening checks of the fund are flagged and still wait for a person's decision. A count, not a
+    /// share of NAV, and only for a fund as a whole.
+    /// </summary>
+    FlaggedChecksWaitingForReview = 9,
 }
 
 public enum AlertOperator

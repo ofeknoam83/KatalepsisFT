@@ -47,5 +47,16 @@ public static class DependencyInjection
         return services;
     }
 
+    /// <summary>The outside sources screening against sanctions lists reads: OFAC's files and public chains.</summary>
+    public static IServiceCollection AddScreeningSources(this IServiceCollection services)
+    {
+        // The list is a few megabytes and is loaded once a day; it gets a longer wait than a question to a node.
+        services.AddHttpClient(Screening.OfacSdnList.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient(Screening.ChainReader.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(12));
+        services.AddScoped<Application.Screening.ISanctionsListSource>(provider => new Screening.OfacSdnList(provider.GetRequiredService<IHttpClientFactory>().CreateClient(Screening.OfacSdnList.HttpClientName)));
+        services.AddScoped<Application.Screening.IChainReader>(provider => new Screening.ChainReader(provider.GetRequiredService<IHttpClientFactory>().CreateClient(Screening.ChainReader.HttpClientName)));
+        return services;
+    }
+
     private static HttpClient ChainClient(IServiceProvider provider) => provider.GetRequiredService<IHttpClientFactory>().CreateClient(WalletAdapter.HttpClientName);
 }

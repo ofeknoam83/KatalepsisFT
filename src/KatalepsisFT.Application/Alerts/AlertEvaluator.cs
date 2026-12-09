@@ -23,7 +23,12 @@ public sealed class AlertEvaluator(IFtDbContext database, RiskService risk, Venu
         FundMetrics? metrics = await risk.GetFundMetricsAsync(fundId, cancellationToken);
         // Where the money sits is read only when a rule asks about it.
         VenueBook? venueBook = rules.Any(r => r.IsEnabled && r.Metric == AlertMetric.LargestVenueOverNav) ? await venues.LoadAsync(fundId, cancellationToken) : null;
+        // Flagged screening checks are counted from the checks themselves, so a fund with nothing valued yet is still covered.
+        int? waitingChecks = rules.Any(r => r.IsEnabled && r.Metric == AlertMetric.FlaggedChecksWaitingForReview)
+            ? await database.ScreeningChecks.CountAsync(c => c.FundId == fundId && c.State == Domain.Screening.ScreeningState.Flagged && c.Review == Domain.Screening.ReviewState.Open, cancellationToken)
+            : null;
         DateTimeOffset now = clock.GetUtcNow();
+        DateOnly dataDate = metrics?.AsOf ?? DateOnly.FromDateTime(now.UtcDateTime);
         int raised = 0,
             recovered = 0;
 
@@ -62,6 +67,11 @@ public sealed class AlertEvaluator(IFtDbContext database, RiskService risk, Venu
                     : null;
             }
 
+            if (rule.Metric == AlertMetric.FlaggedChecksWaitingForReview)
+            {
+                figure = rule.ScopeKind == AlertScopeKind.Fund && waitingChecks is int waiting ? (waiting, null) : null;
+            }
+
             if (figure is { } read)
             {
                 // The column holds ten digits before the point; a figure beyond that (days to sell with next to no volume) is capped, not allowed to stop every alert from saving.
@@ -73,7 +83,7 @@ public sealed class AlertEvaluator(IFtDbContext database, RiskService risk, Venu
                 // No figure, no verdict: an alert is neither raised nor closed on missing data. The exception is a
                 // sleeve or manager that the figures were worked out without, because it holds nothing any more (a
                 // retired manager, an emptied sleeve): its alert would otherwise stay open for ever.
-                if (metrics is not null && scope is null && latest is { IsActive: true })
+                if (metrics is not null && scope is null && latest is { IsActive: true } && rule.Metric != AlertMetric.FlaggedChecksWaitingForReview)
                 {
                     Close(latest, now, "Nothing is held there any more.");
                     recovered++;
@@ -91,7 +101,7 @@ public sealed class AlertEvaluator(IFtDbContext database, RiskService risk, Venu
                     latest.Subject = figure.Value.Subject;
                     latest.Threshold = rule.Threshold;
                     latest.LastSeenAt = now;
-                    latest.DataDate = metrics!.AsOf;
+                    latest.DataDate = dataDate;
                 }
                 else if (latest is not { ResolvedWhileBreaching: true })
                 {
@@ -102,7 +112,7 @@ public sealed class AlertEvaluator(IFtDbContext database, RiskService risk, Venu
                         Value = figure.Value.Value,
                         PeakValue = figure.Value.Value,
                         Threshold = rule.Threshold,
-                        DataDate = metrics!.AsOf,
+                        DataDate = dataDate,
                         RaisedAt = now,
                         LastSeenAt = now,
                     };

@@ -25,7 +25,14 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
     /// <summary>The first half of the advisory lock key: keeps these locks apart from any other use of advisory locks.</summary>
     private const int ManagerBookLocks = 7301;
 
-    public async Task<T> WithManagerLockAsync<T>(int managerAccountId, Func<Task<T>> work, CancellationToken cancellationToken)
+    /// <summary>The first half of the key of a lock on a fund's own settings.</summary>
+    private const int FundLocks = 7302;
+
+    public Task<T> WithManagerLockAsync<T>(int managerAccountId, Func<Task<T>> work, CancellationToken cancellationToken) => WithLockAsync(ManagerBookLocks, managerAccountId, work, cancellationToken);
+
+    public Task<T> WithFundLockAsync<T>(int fundId, Func<Task<T>> work, CancellationToken cancellationToken) => WithLockAsync(FundLocks, fundId, work, cancellationToken);
+
+    private async Task<T> WithLockAsync<T>(int kind, int id, Func<Task<T>> work, CancellationToken cancellationToken)
     {
         // Already inside a transaction that holds the lock, or one the caller manages.
         if (Database.CurrentTransaction is not null)
@@ -35,7 +42,7 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
 
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await Database.BeginTransactionAsync(cancellationToken);
         // Held until the transaction ends, so it is released even if the work fails or the process dies.
-        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ManagerBookLocks}, {managerAccountId})", cancellationToken);
+        await Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({kind}, {id})", cancellationToken);
         T result = await work();
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -74,6 +81,10 @@ public class FtDbContext(DbContextOptions<FtDbContext> options)
     public DbSet<KatalepsisFT.Domain.Execution.SystemSetting> SystemSettings => Set<KatalepsisFT.Domain.Execution.SystemSetting>();
     public DbSet<KatalepsisFT.Domain.Execution.ListedInstrument> ListedInstruments => Set<KatalepsisFT.Domain.Execution.ListedInstrument>();
     public DbSet<KatalepsisFT.Domain.Execution.PinnedInstrument> PinnedInstruments => Set<KatalepsisFT.Domain.Execution.PinnedInstrument>();
+    public DbSet<KatalepsisFT.Domain.Screening.ScreeningCheck> ScreeningChecks => Set<KatalepsisFT.Domain.Screening.ScreeningCheck>();
+    public DbSet<KatalepsisFT.Domain.Screening.ScreeningAction> ScreeningActions => Set<KatalepsisFT.Domain.Screening.ScreeningAction>();
+    public DbSet<KatalepsisFT.Domain.Screening.SanctionedAddress> SanctionedAddresses => Set<KatalepsisFT.Domain.Screening.SanctionedAddress>();
+    public DbSet<KatalepsisFT.Domain.Screening.SanctionsList> SanctionsLists => Set<KatalepsisFT.Domain.Screening.SanctionsList>();
     public DbSet<AlertAction> AlertActions => Set<AlertAction>();
 
     protected override void OnModelCreating(ModelBuilder builder)
