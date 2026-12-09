@@ -99,6 +99,24 @@ export function userLabel(id: number | null | undefined): string {
   }
 }
 
+/** A proposal kind as the screens name it ("TaxLossHarvest" is "Tax-loss harvest"). */
+export function kindLabel(kind: string | null | undefined): string {
+  return kind === 'TaxLossHarvest' ? 'Tax-loss harvest' : words(kind);
+}
+
+/** A dollar amount with an explicit sign for gains ("+$1,200", "-$300"). */
+export function signedUsd(value: number | null | undefined, decimals: number = 0): string {
+  if (value === null || value === undefined || isNaN(value)) {
+    return '—';
+  }
+  return `${value > 0 ? '+' : ''}${usd(value, decimals)}`;
+}
+
+/** An offset-less API timestamp as `MM-dd-yyyy` in UTC. */
+export function dayOnly(iso: string | null | undefined): string {
+  return iso ? (DATE_PIPE.transform(utc(iso), 'MM-dd-yyyy') ?? '') : '';
+}
+
 export const MODEL_KIND_LABELS: Record<ModelKind, string> = {
   Static: 'Static',
   Threshold: 'Threshold',

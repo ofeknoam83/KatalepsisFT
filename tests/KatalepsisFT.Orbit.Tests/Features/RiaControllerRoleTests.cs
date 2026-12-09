@@ -85,6 +85,17 @@ public class RiaControllerRoleTests
         ["PUT api/orbit/proposals/{id:int}/execution"] = Write,
         // execution
         ["GET api/orbit/execution/status"] = Read,
+        // direct indexing and tax (written for Orbit)
+        ["GET api/orbit/accounts/{id:int}/direct-index"] = Read,
+        ["POST api/orbit/accounts/{id:int}/direct-index/preview"] = Read, // a what-if: computes, stores nothing
+        ["PUT api/orbit/accounts/{id:int}/direct-index"] = Write,
+        ["GET api/orbit/accounts/{id:int}/tax"] = Read,
+        ["GET api/orbit/tax/summary"] = Read,
+        ["PUT api/orbit/accounts/{id:int}/tax/settings"] = Write,
+        ["POST api/orbit/accounts/{id:int}/tax/harvest"] = Write,
+        ["GET api/orbit/proposals/{id:int}/harvest"] = Read,
+        ["GET api/orbit/accounts/{id:int}/statement"] = Read,
+        ["GET api/orbit/fees/summary"] = Read,
         ["POST api/orbit/execution/halt"] = Write,
         ["POST api/orbit/execution/halts/{haltId:int}/release"] = AdminOnly,
     };
@@ -148,6 +159,9 @@ public class RiaControllerRoleTests
         Controllers.Select(c => c.Name)
             .ShouldBe(
                 [
+                    nameof(OrbitDirectIndexController),
+                    nameof(OrbitStatementController),
+                    nameof(OrbitTaxController),
                     nameof(RiaAccountsController),
                     nameof(RiaBacktestsController),
                     nameof(RiaExecutionController),
@@ -250,7 +264,8 @@ public class RiaControllerRoleTests
     [Fact]
     public void Writes_never_allow_the_Analyst()
     {
-        List<ActionInfo> writes = Actions.Where(a => IsWrite(a.Verb)).ToList();
+        // The direct-index preview is a POST only because it carries a body; it stores nothing.
+        List<ActionInfo> writes = Actions.Where(a => IsWrite(a.Verb) && !a.Key.EndsWith("/direct-index/preview", StringComparison.Ordinal)).ToList();
 
         writes.ShouldNotBeEmpty();
         writes.Where(a => a.Roles.Contains(Roles.Analyst)).Select(a => a.ToString()).ShouldBeEmpty();

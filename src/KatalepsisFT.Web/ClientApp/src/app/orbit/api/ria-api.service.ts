@@ -13,6 +13,13 @@ import {
   BacktestListItem,
   BacktestRequest,
   DemoSeedResult,
+  HarvestOutcome,
+  Tax,
+  TaxSettingsInput,
+  TaxSummary,
+  DirectIndex,
+  FeeSummary,
+  DirectIndexRules,
   ExecutionStatus,
   FirmDetail,
   FirmRequest,
@@ -280,5 +287,61 @@ export class RiaApiService {
       `${this.basePath}/execution/halts/${haltId}/release`,
       {},
     );
+  }
+
+  // Written here, not copied from Katalepsis: direct index of an account.
+  directIndex(accountId: number): Observable<DirectIndex> {
+    return this._http.get<DirectIndex>(`${this.basePath}/accounts/${accountId}/direct-index`);
+  }
+
+  /** The index for these rules; nothing is stored. */
+  previewDirectIndex(accountId: number, rules: DirectIndexRules): Observable<DirectIndex> {
+    return this._http.post<DirectIndex>(
+      `${this.basePath}/accounts/${accountId}/direct-index/preview`,
+      rules,
+    );
+  }
+
+  /** Stores the rules and re-values the account (Admin or Trader). */
+  saveDirectIndex(accountId: number, rules: DirectIndexRules): Observable<DirectIndex> {
+    return this._http.put<DirectIndex>(
+      `${this.basePath}/accounts/${accountId}/direct-index`,
+      rules,
+    );
+  }
+
+  // Written here, not copied from Katalepsis: tax lots and tax-loss harvesting.
+  tax(accountId: number): Observable<Tax> {
+    return this._http.get<Tax>(`${this.basePath}/accounts/${accountId}/tax`);
+  }
+
+  saveTaxSettings(accountId: number, settings: TaxSettingsInput): Observable<Tax> {
+    return this._http.put<Tax>(`${this.basePath}/accounts/${accountId}/tax/settings`, settings);
+  }
+
+  /** Builds a proposal that sells the loss lots and buys them back; no assets means every asset with a loss. */
+  harvest(accountId: number, assets: string[] = []): Observable<ProposalGenerationResult> {
+    return this._http.post<ProposalGenerationResult>(
+      `${this.basePath}/accounts/${accountId}/tax/harvest`,
+      assets.length ? { assets } : {},
+    );
+  }
+
+  taxSummary(firmId?: number): Observable<TaxSummary> {
+    return this._http.get<TaxSummary>(`${this.basePath}/tax/summary`, {
+      params: firmId ? { firmId } : {},
+    });
+  }
+
+  /** 404 when the proposal is not a harvest. */
+  harvestOutcome(proposalId: number): Observable<HarvestOutcome> {
+    return this._http.get<HarvestOutcome>(`${this.basePath}/proposals/${proposalId}/harvest`);
+  }
+
+  /** Platform fee as a yearly figure per firm; nothing is billed from it. */
+  feeSummary(firmId?: number): Observable<FeeSummary> {
+    return this._http.get<FeeSummary>(`${this.basePath}/fees/summary`, {
+      params: firmId ? { firmId } : {},
+    });
   }
 }

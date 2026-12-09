@@ -65,6 +65,10 @@ public static class AccountDeletion
             )
             .ExecuteDeleteAsync(ct);
         await db.Proposals.Where(x => proposalIds.Contains(x.Id)).ExecuteDeleteAsync(ct);
+        // Added here: the account's tax lots, realised gains and tax settings go with it.
+        await db.RealisedGains.Where(x => accountIds.Contains(x.AccountId)).ExecuteDeleteAsync(ct);
+        await db.TaxLots.Where(x => accountIds.Contains(x.AccountId)).ExecuteDeleteAsync(ct);
+        await db.TaxProfiles.Where(x => accountIds.Contains(x.AccountId)).ExecuteDeleteAsync(ct);
         await db.PositionSnapshots.Where(x => accountIds.Contains(x.AccountId)).ExecuteDeleteAsync(ct);
         await db.PaperHoldings.Where(x => accountIds.Contains(x.AccountId)).ExecuteDeleteAsync(ct);
         await db.Halts.Where(x => x.AccountId != null && accountIds.Contains(x.AccountId.Value)).ExecuteDeleteAsync(ct);

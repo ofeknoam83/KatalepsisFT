@@ -25,7 +25,7 @@ import {
   ProposalStatus,
   ProposalSummary,
 } from '../models/ria.models';
-import { dateTime, num, usd, usdCompact, words } from '../shared/ria-format';
+import { dateTime, num, usd, usdCompact, words, kindLabel } from '../shared/ria-format';
 import {
   RiaCardComponent,
   RiaEmptyComponent,
@@ -206,7 +206,7 @@ interface Segment {
                   >
                     <td>
                       <a class="ria-dark" [routerLink]="['/orbit/proposals', p.id]">#{{ p.id }}</a>
-                      <div class="small ria-muted">{{ words(p.kind) }}</div>
+                      <div class="small ria-muted">{{ kindLabel(p.kind) }}</div>
                     </td>
                     <td>
                       <app-ria-entity [name]="p.accountName" size="sm"
@@ -271,6 +271,7 @@ interface Segment {
 export class ProposalsListComponent implements OnInit {
   public readonly session: RiaSessionService = inject(RiaSessionService);
   public readonly words: typeof words = words;
+  public readonly kindLabel: typeof kindLabel = kindLabel;
   public readonly usd: typeof usd = usd;
   public readonly usdCompact: typeof usdCompact = usdCompact;
   public readonly num: typeof num = num;

@@ -26,8 +26,10 @@ import {
   FirmSummary,
   ModelSummary,
   ProposalSummary,
+  FeeSummary,
+  TaxSummary,
 } from '../models/ria.models';
-import { pp, usd, usdCompact, words } from '../shared/ria-format';
+import { kindLabel, pp, usd, usdCompact, words } from '../shared/ria-format';
 import {
   RiaCardComponent,
   RiaEmptyComponent,
@@ -199,6 +201,20 @@ const WEEK_MS: number = 7 * 24 * 60 * 60 * 1000;
             [accent]="true"
             [hint]="pending().length ? 'awaiting approval' : 'none waiting'"
           />
+          @if (tax(); as t) {
+            <app-ria-kpi
+              testId="kpi-harvest"
+              label="Losses available to harvest"
+              [value]="usdCompact(t.harvestableLossUsd)"
+              [hint]="
+                'about ' +
+                usdCompact(t.estimatedTaxSavingUsd) +
+                ' of tax saved · ' +
+                t.accountsWithLosses +
+                (t.accountsWithLosses === 1 ? ' account' : ' accounts')
+              "
+            />
+          }
         </div>
 
         <div class="ria-main">
@@ -287,7 +303,12 @@ const WEEK_MS: number = 7 * 24 * 60 * 60 * 1000;
                             <i [style.width.%]="row.share * 100" style="background: var(--ria)"></i>
                           </div>
                         </td>
-                        <td class="num">{{ row.firm.platformFeeBps }} bps</td>
+                        <td class="num">
+                          {{ row.firm.platformFeeBps }} bps
+                          @if (yearlyFee(row.firm.id); as yearly) {
+                            <div class="small ria-muted">about {{ usdCompact(yearly) }} a year</div>
+                          }
+                        </td>
                         <td class="act">
                           <a [routerLink]="['/orbit/firms', row.firm.id]"
                             >Open <span nz-icon nzType="right"></span
@@ -383,6 +404,12 @@ export class RiaHomeComponent implements OnInit {
   public readonly usd: typeof usd = usd;
   public readonly usdCompact: typeof usdCompact = usdCompact;
   public readonly now: Date = new Date();
+  public readonly tax = signal<TaxSummary | null>(null);
+  public readonly fees = signal<ReadonlyMap<number, number>>(new Map<number, number>());
+
+  public yearlyFee(firmId: number): number | null {
+    return this.fees().get(firmId) ?? null;
+  }
   public readonly segments: { key: AttentionGroup | 'all'; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'drift', label: 'Drift' },
@@ -458,7 +485,7 @@ export class RiaHomeComponent implements OnInit {
       items.push({
         kind: 'warn',
         group: 'approvals',
-        title: `${words(p.kind)} proposal #${p.id}`,
+        title: `${kindLabel(p.kind)} proposal #${p.id}`,
         sub: `${p.accountName} · ${p.orderCount} orders · ${usdCompact(p.notionalUsd)}`,
         status: 'Needs approval',
         action: 'Review',
@@ -595,6 +622,16 @@ export class RiaHomeComponent implements OnInit {
   }
 
   public load(): void {
+    this._api.feeSummary().subscribe({
+      next: (f: FeeSummary) => this.fees.set(new Map(f.firms.map((x) => [x.firmId, x.yearlyUsd]))),
+      // Quiet: the column then shows only the rate.
+      error: () => this.fees.set(new Map<number, number>()),
+    });
+    this._api.taxSummary().subscribe({
+      next: (t: TaxSummary) => this.tax.set(t),
+      // Quiet: without the summary the tile is simply not shown.
+      error: () => this.tax.set(null),
+    });
     this.loading.set(true);
     forkJoin({
       firms: this._api.firms(),

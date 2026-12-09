@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
+import { RiaHarvestComponent } from './harvest-card.component';
 import { DynamicDecimalPipe } from '../../shared/dynamic-decimal.pipe';
 import { Observable, interval } from 'rxjs';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -33,7 +34,17 @@ import {
   ProposalOrder,
   ProposalStatus,
 } from '../models/ria.models';
-import { dateTime, num, pct, pp, usd, usdCompact, userLabel, words } from '../shared/ria-format';
+import {
+  dateTime,
+  num,
+  pct,
+  pp,
+  usd,
+  usdCompact,
+  userLabel,
+  words,
+  kindLabel,
+} from '../shared/ria-format';
 import {
   RiaAvatarComponent,
   RiaBannerComponent,
@@ -131,6 +142,7 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
     NzSelectModule,
     NzSkeletonModule,
     DynamicDecimalPipe,
+    RiaHarvestComponent,
     RiaAvatarComponent,
     RiaBannerComponent,
     RiaCardComponent,
@@ -152,7 +164,7 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
       } @else if (notFound()) {
         <nz-empty nzNotFoundContent="This proposal does not exist." />
       } @else if (proposal(); as p) {
-        <app-ria-page-head [title]="words(p.kind) + ' proposal #' + p.id">
+        <app-ria-page-head [title]="kindLabel(p.kind) + ' proposal #' + p.id">
           <ng-container eyebrow>
             <a [routerLink]="['/orbit/proposals']">Proposals</a>
             <span class="sep">/</span>
@@ -262,6 +274,9 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
 
         <div class="ria-main">
           <div>
+            @if (p.kind === 'TaxLossHarvest') {
+              <app-ria-harvest [proposalId]="p.id" [status]="p.status" />
+            }
             <app-ria-card
               title="Orders"
               sub="spot legs run first"
@@ -799,6 +814,7 @@ export class ProposalDetailComponent implements OnInit {
   public readonly pct: typeof pct = pct;
   public readonly pp: typeof pp = pp;
   public readonly words: typeof words = words;
+  public readonly kindLabel: typeof kindLabel = kindLabel;
   public readonly dateTime: typeof dateTime = dateTime;
   public readonly Math: Math = Math;
   public readonly checkFilters: { key: CheckFilter; label: string }[] = [
@@ -984,7 +1000,7 @@ export class ProposalDetailComponent implements OnInit {
         : /approved|completed|finished|passed/i.test(t.text)
           ? 'ok'
           : '',
-      title: t.text,
+      title: t.text.replace('TaxLossHarvest', 'Tax-loss harvest'),
       sub: dateTime(t.at),
     }));
     if (p.status === 'PendingApproval') {

@@ -26,6 +26,8 @@ import {
   ModelKind,
   ModelSummary,
   ProposalSummary,
+  FeeSummary,
+  TaxSummary,
 } from '../models/ria.models';
 import { activityTimeline } from '../shared/ria-activity';
 import {
@@ -173,13 +175,14 @@ interface PolicyGroup {
             [value]="usdCompact(firm.aumUsd)"
             [hint]="usd(firm.aumUsd)"
           />
-          <app-ria-kpi
-            testId="kpi-fee"
-            label="Platform fee"
-            [value]="firm.platformFeeBps"
-            unit="bps"
-            hint="set per firm"
-          />
+          @if (tax(); as t) {
+            <app-ria-kpi
+              testId="kpi-harvest"
+              label="Losses available to harvest"
+              [value]="usdCompact(t.harvestableLossUsd)"
+              [hint]="'about ' + usdCompact(t.estimatedTaxSavingUsd) + ' of tax saved'"
+            />
+          }
           <app-ria-kpi
             testId="kpi-out-of-band"
             label="Out of band"
@@ -295,7 +298,7 @@ interface PolicyGroup {
                   >
                   <app-ria-kv k="Contact">{{ firm.contactName || '—' }}</app-ria-kv>
                   <app-ria-kv k="Email">{{ firm.contactEmail || '—' }}</app-ria-kv>
-                  <app-ria-kv k="Platform fee">{{ firm.platformFeeBps }} bps</app-ria-kv>
+                  <app-ria-kv k="Platform fee">{{ feeText(firm.platformFeeBps) }}</app-ria-kv>
                   <app-ria-kv k="Status"
                     ><app-ria-status of="firm" [value]="firm.status"
                   /></app-ria-kv>
@@ -433,6 +436,15 @@ export class FirmDetailComponent implements OnInit {
   public readonly usdCompact: typeof usdCompact = usdCompact;
   public readonly pct: typeof pct = pct;
   public readonly dateFormat: string = RIA_DATE_FORMAT;
+  public readonly tax = signal<TaxSummary | null>(null);
+  public readonly fee = signal<FeeSummary['firms'][number] | null>(null);
+
+  public feeText(bps: number): string {
+    const f: FeeSummary['firms'][number] | null = this.fee();
+    return f
+      ? `${bps} bps · about ${usdCompact(f.yearlyUsd)} a year · ${usdCompact(f.accruedThisQuarterUsd)} accrued this quarter`
+      : `${bps} bps`;
+  }
   public readonly accountTypes: typeof ACCOUNT_TYPE_LABELS = ACCOUNT_TYPE_LABELS;
 
   public readonly firm = signal<FirmDetail | null>(null);
@@ -525,6 +537,16 @@ export class FirmDetailComponent implements OnInit {
 
   public load(): void {
     const id: number = Number(this._route.snapshot.paramMap.get('id'));
+    this._api.feeSummary(id).subscribe({
+      next: (f: FeeSummary) => this.fee.set(f.firms.find((x) => x.firmId === id) ?? null),
+      // Quiet: the row then shows only the rate.
+      error: () => this.fee.set(null),
+    });
+    this._api.taxSummary(id).subscribe({
+      next: (t: TaxSummary) => this.tax.set(t),
+      // Quiet: without the summary the tile is simply not shown.
+      error: () => this.tax.set(null),
+    });
     this.loading.set(true);
     forkJoin({
       firm: this._api.firm(id),

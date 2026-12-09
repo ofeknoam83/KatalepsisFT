@@ -12,8 +12,12 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { Coin } from '../../shared/coin';
+import { RiaDirectIndexComponent } from './direct-index.component';
+import { RiaTaxComponent } from './tax.component';
 import { NzEmptyModule } from 'ng-zorro-antd/empty';
+import { NzDropDownModule } from 'ng-zorro-antd/dropdown';
 import { NzIconModule } from 'ng-zorro-antd/icon';
+import { NzMenuModule } from 'ng-zorro-antd/menu';
 import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzSkeletonModule } from 'ng-zorro-antd/skeleton';
 import { RiaApiService } from '../api/ria-api.service';
@@ -50,6 +54,7 @@ import {
   usdCompact,
   words,
   userLabel,
+  kindLabel,
 } from '../shared/ria-format';
 import { RiaChartComponent, RiaChartSeries } from '../../shared/ria-chart.component';
 import {
@@ -115,12 +120,16 @@ const MODE_TILES: ModeTile[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Coin,
+    RiaDirectIndexComponent,
+    RiaTaxComponent,
     DecimalPipe,
     FormsModule,
     RouterModule,
     NzButtonModule,
     NzEmptyModule,
+    NzDropDownModule,
     NzIconModule,
+    NzMenuModule,
     NzSelectModule,
     NzSkeletonModule,
     RiaAvatarComponent,
@@ -189,29 +198,10 @@ const MODE_TILES: ModeTile[] = [
             }}</span>
           </ng-container>
           <ng-container actions>
+            <button nz-button data-testid="client-statement" (click)="openStatement()">
+              Client statement
+            </button>
             @if (session.canWrite()) {
-              @if (acc.isHalted) {
-                <button
-                  nz-button
-                  data-testid="resume-account"
-                  [nzLoading]="busy() === 'resume'"
-                  [disabled]="busy() !== null"
-                  (click)="haltOrResume('resume')"
-                >
-                  <span nz-icon nzType="play-circle"></span>Resume
-                </button>
-              } @else {
-                <button
-                  nz-button
-                  nzDanger
-                  data-testid="halt-account"
-                  [nzLoading]="busy() === 'halt'"
-                  [disabled]="busy() !== null"
-                  (click)="haltOrResume('halt')"
-                >
-                  <span nz-icon nzType="stop"></span>Halt
-                </button>
-              }
               <nz-select [(ngModel)]="proposalKind" class="kind-select" data-testid="proposal-kind">
                 <nz-option nzValue="Rebalance" nzLabel="Rebalance" />
                 <nz-option nzValue="InitialInvestment" nzLabel="Initial investment" />
@@ -227,18 +217,51 @@ const MODE_TILES: ModeTile[] = [
               >
                 <span nz-icon nzType="thunderbolt"></span>Generate proposal
               </button>
-            }
-            @if (session.isAdmin()) {
               <button
                 nz-button
-                nzDanger
-                data-testid="delete-account"
-                [nzLoading]="busy() === 'delete'"
-                [disabled]="busy() !== null"
-                (click)="remove()"
+                nz-dropdown
+                [nzDropdownMenu]="accountMenu"
+                nzTrigger="click"
+                nzPlacement="bottomRight"
+                data-testid="account-more"
               >
-                <span nz-icon nzType="delete"></span>Delete
+                More <span nz-icon nzType="down"></span>
               </button>
+              <nz-dropdown-menu #accountMenu="nzDropdownMenu">
+                <ul nz-menu>
+                  @if (acc.isHalted) {
+                    <li
+                      nz-menu-item
+                      data-testid="resume-account"
+                      [nzDisabled]="busy() !== null"
+                      (click)="haltOrResume('resume')"
+                    >
+                      Resume trading
+                    </li>
+                  } @else {
+                    <li
+                      nz-menu-item
+                      nzDanger
+                      data-testid="halt-account"
+                      [nzDisabled]="busy() !== null"
+                      (click)="haltOrResume('halt')"
+                    >
+                      Halt trading
+                    </li>
+                  }
+                  @if (session.isAdmin()) {
+                    <li
+                      nz-menu-item
+                      nzDanger
+                      data-testid="delete-account"
+                      [nzDisabled]="busy() !== null"
+                      (click)="remove()"
+                    >
+                      Delete account
+                    </li>
+                  }
+                </ul>
+              </nz-dropdown-menu>
             }
           </ng-container>
         </app-ria-page-head>
@@ -436,6 +459,16 @@ const MODE_TILES: ModeTile[] = [
               }
             </app-ria-card>
 
+            <app-ria-direct-index
+              [accountId]="acc.id"
+              [driftStatus]="acc.driftStatus"
+              [proposing]="busy() === 'proposal'"
+              (changed)="reload()"
+              (propose)="generate()"
+            />
+
+            <app-ria-tax [accountId]="acc.id" [openProposals]="pendingProposals().length" />
+
             <app-ria-card title="NAV history" testId="nav-card">
               <span class="ria-segs" extra>
                 @for (range of ranges; track range) {
@@ -484,7 +517,7 @@ const MODE_TILES: ModeTile[] = [
                     @for (p of proposals(); track p.id) {
                       <tr>
                         <td class="ria-dark">#{{ p.id }}</td>
-                        <td>{{ words(p.kind) }}</td>
+                        <td>{{ kindLabel(p.kind) }}</td>
                         <td>
                           <app-ria-status of="proposal" [value]="p.status" />
                         </td>
@@ -642,6 +675,7 @@ export class AccountDetailComponent implements OnInit {
   public readonly pp: typeof pp = pp;
   public readonly num: typeof num = num;
   public readonly words: typeof words = words;
+  public readonly kindLabel: typeof kindLabel = kindLabel;
   public readonly dateTime: typeof dateTime = dateTime;
   public readonly tokenColor: typeof tokenColor = tokenColor;
   public readonly accountTypes: typeof ACCOUNT_TYPE_LABELS = ACCOUNT_TYPE_LABELS;
@@ -1164,7 +1198,12 @@ export class AccountDetailComponent implements OnInit {
     });
   }
 
-  private reload(): void {
+  /** The client statement is a same-origin page; it opens in its own tab with the session cookie. */
+  public openStatement(): void {
+    window.open(`/api/orbit/accounts/${this._id}/statement`, '_blank', 'noopener');
+  }
+
+  public reload(): void {
     this._api.account(this._id).subscribe({
       next: (account: AccountDetail) => {
         this.account.set(account);

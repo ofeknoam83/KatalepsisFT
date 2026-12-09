@@ -9,7 +9,7 @@ export type ExecutionMode = 'Paper' | 'Testnet' | 'Live';
 export type WalletRole = 'Spot' | 'Perp' | 'Options';
 export type ModelKind = 'Static' | 'Threshold' | 'RuleBased' | 'Index' | 'SpotPerp' | 'Options';
 export type ModelVersionStatus = 'Draft' | 'PendingApproval' | 'Approved' | 'Retired';
-export type ProposalKind = 'Rebalance' | 'InitialInvestment' | 'Liquidation';
+export type ProposalKind = 'Rebalance' | 'InitialInvestment' | 'Liquidation' | 'TaxLossHarvest';
 export type ProposalStatus =
   | 'Draft'
   | 'PendingApproval'
@@ -557,4 +557,172 @@ export interface AuditEvent {
   userId: number;
   payload: Record<string, unknown> | null;
   createdAt: string;
+}
+
+// Written here, not copied from Katalepsis: the direct index of an account (its own version of an index model).
+export interface DirectIndexLine {
+  asset: string;
+  indexWeight: number;
+  clientWeight: number;
+  difference: number;
+  heldWeight: number;
+  excluded: boolean;
+  excludedByFirm: boolean;
+  maxWeight: number | null;
+}
+
+export interface DirectIndex {
+  applies: boolean;
+  modelName: string;
+  modelCode: string;
+  asOf: string;
+  lines: DirectIndexLine[];
+  indexHoldings: number;
+  clientHoldings: number;
+  /** Share of the account that differs from the published index, 0..1. */
+  activeShare: number;
+  /** Expected yearly tracking error against the index, 0..1; null when it cannot be worked out. */
+  trackingError: number | null;
+  excludedAssets: string[];
+  maxWeights: Record<string, number>;
+  firmRestrictedAssets: string[];
+  band: number;
+  saved: boolean;
+}
+
+export interface DirectIndexRules {
+  excludedAssets: string[];
+  maxWeights: Record<string, number>;
+}
+
+// Written here, not copied from Katalepsis: tax lots and tax-loss harvesting.
+export interface TaxSettings {
+  shortTermRate: number;
+  longTermRate: number;
+  harvestThresholdUsd: number;
+  lotMethod: string;
+}
+
+export interface TaxSettingsInput {
+  shortTermRate: number;
+  longTermRate: number;
+  harvestThresholdUsd: number;
+}
+
+export interface TaxLot {
+  id: number;
+  asset: string;
+  acquiredAt: string;
+  quantity: number;
+  costPerUnitUsd: number;
+  costUsd: number;
+  priceUsd: number;
+  valueUsd: number;
+  /** Negative is a loss. */
+  gainUsd: number;
+  gainPct: number;
+  longTerm: boolean;
+  daysHeld: number;
+  harvestable: boolean;
+}
+
+export interface TaxAsset {
+  asset: string;
+  lots: number;
+  quantity: number;
+  costUsd: number;
+  valueUsd: number;
+  unrealisedGainUsd: number;
+  harvestableLossUsd: number;
+}
+
+export interface RealisedGain {
+  id: number;
+  asset: string;
+  quantity: number;
+  acquiredAt: string;
+  disposedAt: string;
+  proceedsUsd: number;
+  costUsd: number;
+  gainUsd: number;
+  longTerm: boolean;
+  proposalId: number | null;
+}
+
+export interface Tax {
+  taxable: boolean;
+  notTaxableReason: string | null;
+  settings: TaxSettings;
+  pricesAsOf: string | null;
+  lots: TaxLot[];
+  assets: TaxAsset[];
+  costUsd: number;
+  valueUsd: number;
+  unrealisedGainUsd: number;
+  /** Positive. */
+  unrealisedLossUsd: number;
+  /** Positive. */
+  harvestableLossUsd: number;
+  estimatedTaxSavingUsd: number;
+  realisedThisYear: { year: number; shortTermUsd: number; longTermUsd: number; totalUsd: number };
+  realised: RealisedGain[];
+}
+
+export interface TaxSummaryAccount {
+  accountId: number;
+  accountName: string;
+  firmId: number;
+  firmName: string;
+  taxable: boolean;
+  unrealisedGainUsd: number;
+  harvestableLossUsd: number;
+  estimatedTaxSavingUsd: number;
+}
+
+export interface TaxSummary {
+  accounts: TaxSummaryAccount[];
+  accountsWithLosses: number;
+  harvestableLossUsd: number;
+  estimatedTaxSavingUsd: number;
+}
+
+export interface HarvestPlanLot {
+  lotId: number;
+  asset: string;
+  acquiredAt: string;
+  quantity: number;
+  costPerUnitUsd: number;
+  priceUsd: number;
+  /** Positive. */
+  lossUsd: number;
+  longTerm: boolean;
+}
+
+export interface HarvestOutcome {
+  plan: {
+    lots: HarvestPlanLot[];
+    expectedLossUsd: number;
+    estimatedTaxSavingUsd: number;
+    notBoughtBack: string[];
+    buyBack: string;
+  };
+  realised: boolean;
+  /** Negative is a loss. */
+  realisedGainUsd: number;
+  shortTermUsd: number;
+  longTermUsd: number;
+}
+
+// Written here, not copied from Katalepsis: the platform fee as a figure.
+export interface FeeSummary {
+  firms: {
+    firmId: number;
+    firmName: string;
+    feeBps: number;
+    aumUsd: number;
+    yearlyUsd: number;
+    accruedThisQuarterUsd: number;
+  }[];
+  yearlyUsd: number;
+  accruedThisQuarterUsd: number;
 }
