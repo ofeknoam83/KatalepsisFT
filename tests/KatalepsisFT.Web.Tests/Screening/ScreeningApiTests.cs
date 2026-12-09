@@ -128,10 +128,39 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
     }
 
     /// <summary>Runs again the stored checks that involve an address listed since, as the worker does every round.</summary>
-    private static async Task<(int Addresses, int Again, int Failed)?> RescreenAsync()
+    private static async Task<(int Found, int Again, int Failed)?> RescreenAsync()
     {
         using IServiceScope scope = _app!.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<ListChangeRescreening>().RunAsync(CancellationToken.None);
+    }
+
+    private static async Task<bool> PendingAsync()
+    {
+        using IServiceScope scope = _app!.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<SanctionsListStore>().PendingAsync(ListChangeRescreening.Settle, CancellationToken.None) is not null;
+    }
+
+    /// <summary>Makes everything stored about the list and about checks waiting to be run again this much older, as if the time had passed.</summary>
+    private static async Task AgeAsync(TimeSpan by)
+    {
+        using IServiceScope scope = _app!.Services.CreateScope();
+        FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+        foreach (SanctionedAddress address in await stored.SanctionedAddresses.ToListAsync())
+        {
+            address.FirstSeenAt -= by;
+        }
+
+        foreach (SanctionsList list in await stored.SanctionsLists.Where(l => l.RecheckedThrough != null).ToListAsync())
+        {
+            list.RecheckedThrough -= by;
+        }
+
+        foreach (ScreeningCheck check in await stored.ScreeningChecks.Where(c => c.RescreenSince != null).ToListAsync())
+        {
+            check.RescreenSince -= by;
+        }
+
+        await stored.SaveChangesAsync();
     }
 
     private async Task<HttpClient> SignInAsync(string role)
@@ -492,8 +521,8 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         // OFAC lists the address; the next daily load sees it.
         Ofac.Listed.Add(new ListedAddress("ETH", later.ToUpperInvariant().Replace("0X", "0x"), "LATER LISTED LTD", 60001, "CYBER2"));
         ListRefresh refresh = await ReloadListAsync();
-        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
-        (int Addresses, int Again, int Failed)? nothingLeft = await RescreenAsync();
+        (int Found, int Again, int Failed)? rescreened = await RescreenAsync();
+        (int Found, int Again, int Failed)? nothingLeft = await RescreenAsync();
 
         ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
         // Later still, the sources fail. What is flagged stays flagged.
@@ -509,7 +538,7 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         transfer.State.Should().Be(ScreeningState.Clear);
         wallet.Screening!.State.Should().Be(ScreeningState.Clear);
         refresh.NewKeys.Should().Equal(later);
-        rescreened.Should().Be((1, 3, 0));
+        rescreened.Should().Be((3, 3, 0));
         nothingLeft.Should().BeNull();
         page.Checks.Where(c => c.Id != untouched.Id).Should().OnlyContain(c => c.State == ScreeningState.Flagged && c.Review == ReviewState.Open);
         page.Checks.Single(c => c.Id == address.Id).Actions.Last().Should().BeEquivalentTo(new { Kind = ScreeningActionKind.ResultChanged, UserName = (string?)null, Note = "Listed by OFAC: LATER LISTED LTD (programme CYBER2)." });
@@ -559,17 +588,17 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         // OFAC lists the recipient. The list is loaded by a check on the web service, which runs nothing again itself.
         Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60002, "CYBER2"));
         await ReloadListAsync();
-        (int Addresses, int Again, int Failed)? whileDown = await RescreenAsync();
-        (int Addresses, int Again, int Failed)? stillWaiting = await RescreenAsync();
+        (int Found, int Again, int Failed)? whileDown = await RescreenAsync();
+        (int Found, int Again, int Failed)? stillWaiting = await RescreenAsync();
         Chains.TransferFailure = null;
-        (int Addresses, int Again, int Failed)? onceBack = await RescreenAsync();
-        (int Addresses, int Again, int Failed)? nothingLeft = await RescreenAsync();
+        (int Found, int Again, int Failed)? onceBack = await RescreenAsync();
+        (int Found, int Again, int Failed)? nothingLeft = await RescreenAsync();
         ScreeningCheckDto found = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
 
         transfer.State.Should().Be(ScreeningState.Clear);
         unread.State.Should().Be(ScreeningState.CouldNotScreen);
         unread.Parties.Select(p => p.Address).Should().Equal(Clean.ToLowerInvariant(), later);
-        // The new address is dealt with once the check is found; the check then waits on its own until it can be read.
+        // Once the check is found it waits on its own until it can be read.
         whileDown.Should().Be((1, 1, 1));
         stillWaiting.Should().Be((0, 1, 1));
         onceBack.Should().Be((0, 1, 0));
@@ -611,19 +640,18 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         await ReloadListAsync();
         await RescreenAsync();
 
-        // Four days on it still cannot be read, and OFAC has listed something else in the meantime.
-        using (IServiceScope scope = _app!.Services.CreateScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<FtDbContext>().ScreeningChecks.Where(c => c.Id == transfer.Id).ExecuteUpdateAsync(c => c.SetProperty(x => x.RescreenSince, DateTimeOffset.UtcNow.AddDays(-4)));
-        }
-
+        // OFAC lists something else straight after; that is no reason for this check to wait longer.
         Ofac.Listed.Add(new ListedAddress("ETH", "0x00000000000000000000000000000000000000dd", "ANOTHER LTD", 60005, "CYBER2"));
         await ReloadListAsync();
-        (int Addresses, int Again, int Failed)? lastTry = await RescreenAsync();
-        (int Addresses, int Again, int Failed)? after = await RescreenAsync();
+        (int Found, int Again, int Failed)? stillTrying = await RescreenAsync();
+        // Four days on it still cannot be read.
+        await AgeAsync(TimeSpan.FromDays(4));
+        (int Found, int Again, int Failed)? lastTry = await RescreenAsync();
+        (int Found, int Again, int Failed)? after = await RescreenAsync();
         ScreeningCheckDto left = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
 
-        lastTry.Should().Be((1, 1, 1));
+        stillTrying.Should().Be((0, 1, 1));
+        lastTry.Should().Be((0, 1, 1));
         after.Should().BeNull();
         left.State.Should().Be(ScreeningState.CouldNotScreen, "what could not be checked is never left reading \"not listed\"");
     }
@@ -639,7 +667,7 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
 
         Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60006, "CYBER2"));
         await ReloadListAsync();
-        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
+        (int Found, int Again, int Failed)? rescreened = await RescreenAsync();
         ScreeningCheckDto found = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
 
         partly.State.Should().Be(ScreeningState.CouldNotScreen);
@@ -648,6 +676,76 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         rescreened.Should().Be((1, 1, 0));
         found.State.Should().Be(ScreeningState.Flagged);
         found.Review.Should().Be(ReviewState.Open);
+    }
+
+    [Fact]
+    public async Task ACheckSavedJustAfterAListingWasMatched_FromAnAnswerReadJustBeforeIt_IsFoundOnTheNextRound()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000e1";
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60009, "CYBER2"));
+        await ReloadListAsync();
+        (int Found, int Again, int Failed)? firstRound = await RescreenAsync();
+        // A check that read the list before the load, waited on a chain, and is saved only now.
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+            stored.ScreeningChecks.Add(
+                new ScreeningCheck
+                {
+                    FundId = fundId,
+                    Kind = ScreeningKind.Address,
+                    Network = ScreeningNetwork.Evm,
+                    Reference = later,
+                    Provider = "Sanctions lists",
+                    Summary = "Not on OFAC's SDN list or the on-chain sanctions list.",
+                    State = ScreeningState.Clear,
+                    RequestedBy = "someone",
+                    RequestedAt = DateTimeOffset.UtcNow,
+                    CheckedAt = DateTimeOffset.UtcNow,
+                }
+            );
+            await stored.SaveChangesAsync();
+        }
+
+        (int Found, int Again, int Failed)? nextRound = await RescreenAsync();
+        ScreeningCheckDto corrected = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+        // The listing counts as dealt with only once it has been matched an hour after it was loaded.
+        bool waitsWhileFresh = await PendingAsync();
+        await AgeAsync(TimeSpan.FromHours(2));
+        await RescreenAsync();
+        bool waitsOnceSettled = await PendingAsync();
+
+        firstRound.Should().BeNull();
+        nextRound.Should().Be((1, 1, 0));
+        corrected.State.Should().Be(ScreeningState.Flagged);
+        waitsWhileFresh.Should().BeTrue();
+        waitsOnceSettled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AFindingOfASourceThatCannotBeAsked_IsKeptBesideWhatTheOthersFind_AndIsNotNewWhenTheSourceIsBack()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string onChainOnly = "0x00000000000000000000000000000000000000b3";
+        string hash = "0x" + new string('9', 64);
+        Chains.OnChainList.Add(onChainOnly);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(Lazarus.ToLowerInvariant(), "Sender"), new TransferParty(onChainOnly, "Recipient")], true);
+        ScreeningCheckDto both = await CheckAsync(fundId, hash);
+        await ActAsync(both.Id, "escalate", new { note = "Reported." });
+
+        Chains.ListFailure = new ScreeningException("Ethereum did not answer.");
+        ScreeningCheckDto withoutChain = await ActAsync(both.Id, "again");
+        Chains.ListFailure = null;
+        ScreeningCheckDto chainBack = await ActAsync(both.Id, "again");
+
+        both.Findings.Should().HaveCount(2);
+        withoutChain.Findings.Select(f => f.Address).Should().BeEquivalentTo(Lazarus.ToLowerInvariant(), onChainOnly);
+        withoutChain.Parties.Should().OnlyContain(p => p.Listed);
+        withoutChain.Summary.Should().EndWith("An earlier finding is kept: On-chain sanctions list could not be asked this time.");
+        withoutChain.Review.Should().Be(ReviewState.Escalated);
+        chainBack.Findings.Should().HaveCount(2);
+        chainBack.Review.Should().Be(ReviewState.Escalated, "nothing was found that was not there when it was decided");
     }
 
     [Fact]
@@ -664,7 +762,7 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         int alertsWhileDecided = (await ScreeningAlertsAsync(fundId)).Count;
         Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60007, "CYBER2"));
         await ReloadListAsync();
-        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
+        (int Found, int Again, int Failed)? rescreened = await RescreenAsync();
         ScreeningCheckDto reopened = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
 
         sameAgain.Review.Should().Be(ReviewState.Escalated, "the decision covers what was found when it was made");

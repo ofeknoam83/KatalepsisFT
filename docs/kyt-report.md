@@ -38,7 +38,7 @@ Input that is neither an address nor a hash, or a hash no chain knows, is refuse
 
 ## 2. How it was checked
 
-Tests: 595 pass in the whole solution, 62 of them new for screening, on recorded answers from each source
+Tests: 599 pass in the whole solution, 66 of them new for screening, on recorded answers from each source
 (`tests/KatalepsisFT.Venues.Tests/ScreeningSourceTests.cs`, `tests/KatalepsisFT.Web.Tests/Screening/ScreeningApiTests.cs`).
 
 Against the real sources, from the application running in the build environment on 8 December 2026:
@@ -111,8 +111,9 @@ Sign in as an Admin.
 
 ## 4a. After the code review
 
-Copilot reviewed the pull request on 8 December 2026 and raised eleven points, and again on 9 December and raised
-six more. All seventeen were real and are fixed, each with a test. The ones that change what a user sees:
+Copilot reviewed the pull request on 8 December 2026 and raised eleven points, and twice more on 9 December,
+raising six and then three. All twenty were real and are fixed, each with a test. The ones that change what a user
+sees:
 
 - A contract call on an EVM chain is no longer read as complete (first row of the table above).
 - A flag only the on-chain list gave is kept when that list cannot be asked on a later check.
@@ -125,7 +126,9 @@ six more. All seventeen were real and are fixed, each with a test. The ones that
 
 The rest close gaps a user would not have seen until they went wrong: a half-read OFAC file, an older copy of the
 list saved over a newer one, two checks for one wallet, two default rules for one fund, a page that dropped
-wallets behind many flags, a Solana address compared as a Bitcoin one.
+wallets behind many flags, a Solana address compared as a Bitcoin one, a check saved in the moment a new listing
+was being matched, a finding dropped while its source was down, a malformed answer of the on-chain list read as
+"no".
 
 ## 5. Release
 

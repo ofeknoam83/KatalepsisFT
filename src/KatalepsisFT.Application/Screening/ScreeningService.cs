@@ -337,9 +337,10 @@ public sealed class ScreeningService(
     }
 
     /// <summary>
-    /// Marks every stored check that involves one of these addresses as due to be run again: an address that was
-    /// clear when it was checked and has been listed since must not stay "not listed", and a transfer flagged for
-    /// one party must show the second. It asks no outside system, so it cannot fail for want of one.
+    /// Marks every stored check that involves one of these addresses, and does not yet name who listed it, as due to
+    /// be run again: an address that was clear when it was checked and has been listed since must not stay "not
+    /// listed", and a transfer flagged for one party must show the second. It asks no outside system, so it cannot
+    /// fail for want of one, and it can be repeated for the same addresses.
     /// </summary>
     /// <returns>How many checks were marked.</returns>
     public async Task<int> MarkForRescreeningAsync(IReadOnlyCollection<string> newKeys, CancellationToken cancellationToken)
@@ -351,10 +352,17 @@ public sealed class ScreeningService(
 
         HashSet<string> keys = newKeys.ToHashSet(StringComparer.Ordinal);
         var stored = await database.ScreeningChecks.AsNoTracking().Where(c => c.RescreenSince == null).Select(c => new { c.Id, c.Kind, c.Reference, c.DetailJson }).ToListAsync(cancellationToken);
-        List<long> involved = stored
-            .Where(c => c.Kind == ScreeningKind.Address ? keys.Contains(SanctionedAddress.KeyOf(c.Reference)) : Read(c.DetailJson).Parties.Any(p => keys.Contains(SanctionedAddress.KeyOf(p.Address))))
-            .Select(c => c.Id)
-            .ToList();
+        // A check that already names who listed the address has been run since the listing. Leaving those out is what
+        // lets the same addresses be put to this method again, to catch a check that was saved late.
+        bool Waits(ScreeningKind kind, string reference, string? json)
+        {
+            Detail detail = Read(json);
+            HashSet<string> named = detail.Findings.Where(f => f.Entity is not null).Select(f => SanctionedAddress.KeyOf(f.Address)).ToHashSet(StringComparer.Ordinal);
+            IEnumerable<string> addresses = kind == ScreeningKind.Address ? [reference] : detail.Parties.Select(p => p.Address);
+            return addresses.Select(SanctionedAddress.KeyOf).Any(key => keys.Contains(key) && !named.Contains(key));
+        }
+
+        List<long> involved = stored.Where(c => Waits(c.Kind, c.Reference, c.DetailJson)).Select(c => c.Id).ToList();
         DateTimeOffset now = clock.GetUtcNow();
         foreach (long[] some in involved.Chunk(200))
         {
@@ -440,14 +448,31 @@ public sealed class ScreeningService(
         else
         {
             static string Found(ScreeningFinding finding) => $"{SanctionedAddress.KeyOf(finding.Address)}|{finding.Entity}";
-            HashSet<string> decidedAbout = before == ScreeningState.Flagged ? Read(check.DetailJson).Findings.Select(Found).ToHashSet(StringComparer.Ordinal) : [];
+            IReadOnlyList<ScreeningFinding> earlier = before == ScreeningState.Flagged ? Read(check.DetailJson).Findings : [];
+            HashSet<string> decidedAbout = earlier.Select(Found).ToHashSet(StringComparer.Ordinal);
+            IReadOnlyList<ScreeningFinding> findings = answer.Findings;
+            IReadOnlyList<ScreeningParty> parties = answer.Parties;
+            string summary = answer.Summary;
+            // What a source found earlier is taken away only by an answer that source took part in. While it is silent
+            // its findings stay, or the check would lose them now and show them as new when the source is back.
+            HashSet<string> silentSources = answer.Sources.Where(s => s.AsOf is null).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> foundNow = answer.Findings.Select(f => SanctionedAddress.KeyOf(f.Address)).ToHashSet(StringComparer.Ordinal);
+            List<ScreeningFinding> kept = earlier.Where(f => silentSources.Contains(f.Source) && !foundNow.Contains(SanctionedAddress.KeyOf(f.Address))).ToList();
+            if (answer.Flagged && kept.Count > 0)
+            {
+                HashSet<string> keptAddresses = kept.Select(f => SanctionedAddress.KeyOf(f.Address)).ToHashSet(StringComparer.Ordinal);
+                findings = [.. answer.Findings, .. kept];
+                parties = answer.Parties.Select(p => keptAddresses.Contains(SanctionedAddress.KeyOf(p.Address)) ? p with { Listed = true } : p).ToList();
+                summary = $"{answer.Summary} {(kept.Count == 1 ? "An earlier finding is" : $"{kept.Count} earlier findings are")} kept: {string.Join(", ", kept.Select(f => f.Source).Distinct(StringComparer.Ordinal))} could not be asked this time.";
+            }
+
             check.State = answer.Flagged ? ScreeningState.Flagged : ScreeningState.Clear;
             check.Network = answer.Network;
             check.Chain = answer.Chain;
-            check.Summary = Cut(answer.Summary, 600);
+            check.Summary = Cut(summary, 600);
             check.Risk = answer.Risk;
             check.Sanctioned = answer.Sanctioned;
-            check.DetailJson = JsonSerializer.Serialize(new Detail(answer.Findings, answer.Parties, answer.Sources), Json);
+            check.DetailJson = JsonSerializer.Serialize(new Detail(findings, parties, answer.Sources), Json);
             // A decision covers what was found when it was made. A party listed since is a finding nobody has decided about.
             reopened = answer.Flagged && before == ScreeningState.Flagged && check.Review is ReviewState.Cleared or ReviewState.Escalated && answer.Findings.Any(f => !decidedAbout.Contains(Found(f)));
             if (answer.Flagged && (before != ScreeningState.Flagged || reopened))

@@ -170,15 +170,23 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
     }
 
     /// <summary>
-    /// The addresses first seen since earlier checks were last matched against the list, and the time they reach up
-    /// to; null when there are none. They wait here until <see cref="AcknowledgeAsync"/>, whichever process loaded
-    /// them and whatever happened to it afterwards.
+    /// The addresses first seen since earlier checks were last matched against the list; null when there are none.
+    /// They wait here until <see cref="AcknowledgeAsync"/>, whichever process loaded them and whatever happened to
+    /// it afterwards.
     /// </summary>
-    public async Task<(IReadOnlyList<string> Keys, DateTimeOffset Through)?> PendingAsync(CancellationToken cancellationToken)
+    /// <returns>The addresses, and the time up to which they were first seen at least <paramref name="settle"/> ago: those may be acknowledged after this match.</returns>
+    public async Task<(IReadOnlyList<string> Keys, DateTimeOffset? SettledThrough)?> PendingAsync(TimeSpan settle, CancellationToken cancellationToken)
     {
         DateTimeOffset? done = (await StateAsync(cancellationToken))?.RecheckedThrough;
         var pending = await database.SanctionedAddresses.AsNoTracking().Where(a => a.List == source.Name && (done == null || a.FirstSeenAt > done)).Select(a => new { a.AddressKey, a.FirstSeenAt }).ToListAsync(cancellationToken);
-        return pending.Count == 0 ? null : (pending.Select(a => a.AddressKey).Distinct(StringComparer.Ordinal).ToList(), pending.Max(a => a.FirstSeenAt));
+        if (pending.Count == 0)
+        {
+            return null;
+        }
+
+        DateTimeOffset settledBefore = clock.GetUtcNow() - settle;
+        List<DateTimeOffset> settled = pending.Where(a => a.FirstSeenAt <= settledBefore).Select(a => a.FirstSeenAt).ToList();
+        return (pending.Select(a => a.AddressKey).Distinct(StringComparer.Ordinal).ToList(), settled.Count > 0 ? settled.Max() : null);
     }
 
     /// <summary>Records that the earlier checks involving any address first seen up to this time have been found and marked.</summary>
@@ -212,21 +220,29 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
 /// </summary>
 public sealed class ListChangeRescreening(SanctionsListStore lists, ScreeningService screening)
 {
-    /// <returns>How many addresses were newly listed, how many checks were run again, and how many of those could not be and wait; null when there was nothing to do.</returns>
-    public async Task<(int Addresses, int Again, int Failed)?> RunAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Newly listed addresses are matched against the stored checks every round until the listing is this old, and
+    /// only then count as dealt with. A check that read the list just before the listing was loaded may be saved
+    /// just after a round has looked; the next round finds it.
+    /// </summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromHours(1);
+
+    /// <returns>How many checks were newly found to involve a listed address, how many checks were run again, and how many of those could not be and wait; null when there was nothing to do.</returns>
+    public async Task<(int Found, int Again, int Failed)?> RunAsync(CancellationToken cancellationToken)
     {
-        int addresses = 0;
-        if (await lists.PendingAsync(cancellationToken) is { } pending)
+        int found = 0;
+        if (await lists.PendingAsync(Settle, cancellationToken) is { } pending)
         {
-            // Finding the checks is all that has to happen before these addresses count as dealt with: it needs no
-            // outside system, and each check then waits on its own.
-            addresses = pending.Keys.Count;
-            await screening.MarkForRescreeningAsync(pending.Keys, cancellationToken);
-            await lists.AcknowledgeAsync(pending.Through, cancellationToken);
+            // Finding the checks needs no outside system; each check then waits on its own.
+            found = await screening.MarkForRescreeningAsync(pending.Keys, cancellationToken);
+            if (pending.SettledThrough is { } settled)
+            {
+                await lists.AcknowledgeAsync(settled, cancellationToken);
+            }
         }
 
         (int again, int failed) = await screening.RescreenDueAsync(cancellationToken);
-        return addresses == 0 && again == 0 ? null : (addresses, again, failed);
+        return found == 0 && again == 0 ? null : (found, again, failed);
     }
 }
 

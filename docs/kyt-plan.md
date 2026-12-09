@@ -149,7 +149,7 @@ Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point, whenever
 - A flagged check escalated on screen: the alert closed, and the audit trail shows who escalated it.
 - The defi worker reloaded the list and checked both wallets again.
 
-"Could not screen" was exercised in tests only (62 of them, on recorded answers), since the sources were up.
+"Could not screen" was exercised in tests only (66 of them, on recorded answers), since the sources were up.
 Nothing has run on Render yet.
 
 **Where the build differs from the plan below.**
@@ -185,6 +185,11 @@ Nothing has run on Render yet.
   away what the newer one added.
 - A Solana address that happens to start with "bc1" is no longer compared as a Bitcoin address.
 - The Compliance tab starts afresh when the fund changes; a result from the previous fund no longer stays on it.
+- A check that read the list just before a listing was loaded, and was saved just after the stored checks were
+  matched, is found on the next round: a listing is matched every round until it is an hour old.
+- A finding of a source that cannot be asked on a later check is kept beside what the other sources find, and is
+  not treated as new when the source is back.
+- An answer of the on-chain list that is neither a yes nor a no is an error and no longer reads as "no".
 - Two people deciding one review at the same moment: one decision is recorded, the other person is told.
 - A wallet has one automatic check and a fund one default rule, also when two processes act at the same moment.
 - The page always carries every connected wallet, however many flagged checks wait.

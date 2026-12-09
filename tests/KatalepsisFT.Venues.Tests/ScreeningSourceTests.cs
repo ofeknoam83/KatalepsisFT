@@ -100,6 +100,9 @@ public class ScreeningSourceTests
     // The contract is not on this chain: the node answers with nothing (Base, 8 December 2026).
     [InlineData("""[{"jsonrpc":"2.0","id":0,"result":"0x"},{"jsonrpc":"2.0","id":1,"result":"0x"}]""")]
     [InlineData("""{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"batch too large"}}""")]
+    // Words of the right length that are neither a yes nor a no.
+    [InlineData("""[{"jsonrpc":"2.0","id":0,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"},{"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000002"}]""")]
+    [InlineData("""[{"jsonrpc":"2.0","id":0,"result":"0x0000000000000000000000000000000000000000000000000000000000000000"},{"jsonrpc":"2.0","id":1,"result":"0x08c379a000000000000000000000000000000000000000000000000000000000"}]""")]
     public void OnChainList_AnAnswerShortOfYesOrNoForEveryAddress_IsAnError_NotNotListed(string answer)
     {
         Action read = () => ChainReader.ParseListed(Json(answer), ["0x098b716b8aaf21512996dc57eb0615e2383e2f96", "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"]);

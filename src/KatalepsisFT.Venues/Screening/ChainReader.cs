@@ -78,6 +78,9 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
     public static List<object> ListCalls(IReadOnlyList<string> addresses) =>
         addresses.Select((address, i) => PoolPositions.EthCall(i, SanctionsListContract, IsSanctioned + address[2..].ToLowerInvariant().PadLeft(64, '0'))).ToList();
 
+    private static readonly string No = "0x" + new string('0', 64);
+    private static readonly string Yes = "0x" + new string('0', 63) + "1";
+
     /// <summary>The addresses the contract named. Every address must have a yes or a no: an answer short of that is an error.</summary>
     public static IReadOnlySet<string> ParseListed(JsonElement answers, IReadOnlyList<string> addresses)
     {
@@ -95,9 +98,15 @@ public sealed partial class ChainReader(HttpClient http) : IChainReader
                 throw new ScreeningException("the node gave no answer for one of the addresses");
             }
 
-            if (result.GetString()![^1] == '1')
+            // A yes or a no is a word of zeros that ends in 1 or 0. Anything else is not an answer, and must not read as "no".
+            string word = result.GetString()!;
+            if (word == Yes)
             {
                 listed.Add(addresses[i].ToLowerInvariant());
+            }
+            else if (word != No)
+            {
+                throw new ScreeningException("the node gave an answer that is neither yes nor no for one of the addresses");
             }
         }
 
