@@ -67,9 +67,6 @@ public static class TaxDefaults
     public const decimal ShortTermRate = 0.37m;
     public const decimal LongTermRate = 0.20m;
     public const decimal HarvestThresholdUsd = 500m;
-
-    /// <summary>Days after which a holding counts as long term.</summary>
-    public const int LongTermDays = 365;
 }
 
 internal sealed class RiaTaxLotConfiguration : IEntityTypeConfiguration<RiaTaxLot>

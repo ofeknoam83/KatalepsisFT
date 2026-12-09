@@ -132,7 +132,7 @@ internal sealed class ApproveProposalCommandHandler(RiaDbContext db, RiaReadMode
         if (proposal.Account is { } owner
             && RiaReadModel.SafeDeserialize<RiaAccountRestrictions>(owner.RestrictionsJson).ChangedAt != RiaReadModel.SafeDeserialize<ProposalTargets>(proposal.TargetsJson).RulesChangedAt)
         {
-            return new ConflictEvent("The client's rules changed after this proposal was generated; generate a new one.");
+            return new ConflictEvent(DirectIndexing.RulesChange.ChangedSinceProposal);
         }
 
         // Two proposals of one account built from the same holdings would trade twice: only one may be in flight, and a
@@ -188,10 +188,36 @@ internal sealed class ApproveProposalCommandHandler(RiaDbContext db, RiaReadMode
         }
 
         // The decision is bound to the proposal as read: an edit, cancel or other approval that committed meanwhile fails this save.
+        // Added here: it is bound to the account's rules as read too. The account is locked for the save (see
+        // DirectIndexing/RulesChange.LockAsync), so a change of the rules either finished before, and is seen here, or
+        // waits for this approval and then finds the proposal approved.
         proposal.Revision++;
-        if (await RiaConcurrency.TrySaveAsync(db, ct) is { } conflict)
+        IRequestEvent? refused = null;
+        try
         {
-            return conflict;
+            await db.InTransactionAsync(
+                async () =>
+                {
+                    if (proposal.Account is { } locked && !await DirectIndexing.RulesChange.LockAsync(db, locked.Id, locked.RestrictionsJson, ct))
+                    {
+                        refused = new ConflictEvent(DirectIndexing.RulesChange.ChangedSinceProposal);
+                        return;
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                },
+                ct
+            );
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Thrown out of the transaction, so the approval and audit rows of this save are rolled back with it.
+            refused = new ConflictEvent(RiaConcurrency.ProposalChanged);
+        }
+
+        if (refused is not null)
+        {
+            return refused;
         }
 
         return new ContentEvent<ProposalDetail>((await read.ProposalDetailAsync(proposal.Id, ct))!);

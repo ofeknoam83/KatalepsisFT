@@ -30,6 +30,9 @@ public static class AccountDeletion
         if (db.Database.IsNpgsql())
         {
             int[] ids = accountIds.ToArray();
+            // Added here: the account rows first, the order in which an approval and a change of rules take them
+            // (DirectIndexing/RulesChange.LockAsync), so a deletion cannot deadlock with either.
+            await db.Database.ExecuteSqlAsync($"SELECT id FROM orbit_accounts WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
             await db.Database.ExecuteSqlAsync($"SELECT id FROM orbit_proposals WHERE account_id = ANY({ids}) FOR UPDATE", ct);
         }
 

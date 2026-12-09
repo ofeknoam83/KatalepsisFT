@@ -153,32 +153,37 @@ internal sealed partial class SaveAccountCommandHandler(RiaDbContext db, RiaRead
         // here a change of them is treated as on the direct-index card (see DirectIndexing/RulesChange.cs).
         RiaAccountRestrictions restrictions = Normalize(input.Restrictions ?? new RiaAccountRestrictions());
         RiaAccountRestrictions stored = RiaReadModel.SafeDeserialize<RiaAccountRestrictions>(account.RestrictionsJson);
-        if (!creating && !DirectIndexing.RulesChange.Same(stored, restrictions))
-        {
-            (string? blocker, List<int> _) = await DirectIndexing.RulesChange.PrepareAsync(db, account.Id, user.UserId, ct);
-            if (blocker is not null)
-            {
-                return new ConflictEvent(blocker);
-            }
-
-            restrictions.ChangedAt = now;
-        }
-        else
-        {
-            restrictions.ChangedAt = stored.ChangedAt;
-        }
-
+        bool rulesChange = !creating && !DirectIndexing.RulesChange.Same(stored, restrictions);
+        string rulesAsRead = account.RestrictionsJson;
+        restrictions.ChangedAt = rulesChange ? now : stored.ChangedAt;
         account.RestrictionsJson = RiaJson.Serialize(restrictions);
         account.CashAsset = cashAsset;
         account.MaxOrderUsd = input.MaxOrderUsd;
         account.MaxDailyNotionalUsd = input.MaxDailyNotionalUsd;
 
         decimal paperCash = creating ? input.InitialPaperCashUsd ?? 0m : 0m;
+        string? blocker = null;
         try
         {
             await db.InTransactionAsync(
                 async () =>
                 {
+                    if (rulesChange)
+                    {
+                        // The lock, the look at the account's proposals and the save are one transaction (see RulesChange.LockAsync).
+                        if (!await DirectIndexing.RulesChange.LockAsync(db, account.Id, rulesAsRead, ct))
+                        {
+                            blocker = DirectIndexing.RulesChange.ChangedMeanwhile;
+                            return;
+                        }
+
+                        (blocker, List<int> _) = await DirectIndexing.RulesChange.PrepareAsync(db, account.Id, user.UserId, ct);
+                        if (blocker is not null)
+                        {
+                            return;
+                        }
+                    }
+
                     await db.SaveChangesAsync(ct);
                     if (paperCash > 0)
                     {
@@ -193,8 +198,13 @@ internal sealed partial class SaveAccountCommandHandler(RiaDbContext db, RiaRead
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Added here: a proposal this change would have cancelled was approved or picked up meanwhile.
+            // Added here: a proposal this change would have cancelled was rejected, edited or cancelled meanwhile.
             return new ConflictEvent(RiaConcurrency.ProposalChanged);
+        }
+
+        if (blocker is not null)
+        {
+            return new ConflictEvent(blocker);
         }
 
         return new ContentEvent<AccountDetail>((await read.AccountDetailAsync(account.Id, ct))!);

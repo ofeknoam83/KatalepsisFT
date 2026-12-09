@@ -145,10 +145,12 @@ public class RulesChangeTests : IDisposable
         {
             Failure = (_, _) =>
             {
-                // the approval lands between reading the proposal and saving the cancellation
+                // a rejection lands between reading the proposal and saving its cancellation. (An approval cannot: it
+                // waits for the account lock. RulesLockPostgresTests shows both on two connections, and that the
+                // other request's write stays; here it shares this test's one connection and its transaction.)
                 using RiaDbContext other = _fixture.NewDb();
                 RiaProposal p = other.Proposals.Single(x => x.Id == pending);
-                p.Status = ProposalStatus.Approved;
+                p.Status = ProposalStatus.Rejected;
                 p.Revision++;
                 other.SaveChanges();
                 return null;
@@ -162,8 +164,6 @@ public class RulesChangeTests : IDisposable
         Rules(id).ExcludedAssets.ShouldBeEmpty();
         Audits("DirectIndexRulesChanged").ShouldBe(0);
         Audits("ProposalCancelled").ShouldBe(0);
-        await using RiaDbContext check = _fixture.NewDb();
-        (await check.Proposals.SingleAsync(x => x.Id == pending)).Status.ShouldBe(ProposalStatus.Approved);
     }
 
     [Fact]

@@ -20,7 +20,12 @@ public sealed record LotView(
 /// <summary>The arithmetic of tax lots, with no database in it.</summary>
 public static class TaxLotLedger
 {
-    public static bool IsLongTerm(DateTime acquiredAt, DateTime at) => (at - acquiredAt).TotalDays > TaxDefaults.LongTermDays;
+    /// <summary>
+    /// Long term is held for more than one year, counted in calendar days as US tax does: the holding period starts
+    /// the day after the purchase, so a sale on the anniversary of the purchase is still short term and one the day
+    /// after is long term. A lot bought on 29 February has its anniversary on 28 February. Days are UTC days.
+    /// </summary>
+    public static bool IsLongTerm(DateTime acquiredAt, DateTime at) => at.Date > acquiredAt.Date.AddYears(1);
 
     /// <summary>The lot valued at a price. Whether it would be harvested is decided across the asset's lots, by <see cref="MarkHarvestable"/>.</summary>
     public static LotView View(RiaTaxLot lot, decimal priceUsd, DateTime now)

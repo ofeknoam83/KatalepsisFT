@@ -162,24 +162,45 @@ public sealed class DirectIndexService(RiaDbContext db, AccountData data, Accoun
             return DirectIndexSaveResult.Done;
         }
 
-        (string? blocker, List<int> cancelled) = await RulesChange.PrepareAsync(db, accountId, userId, cancellationToken);
-        if (blocker is not null)
-        {
-            return DirectIndexSaveResult.Refused(blocker);
-        }
-
-        rules.ChangedAt = DateTime.UtcNow;
-        account.RestrictionsJson = RiaJson.Serialize(rules);
-        RiaAudit.Add(db, "DirectIndexRulesChanged", AuditTypes.Account, account.Id, userId, new { before, after = rules, cancelledProposals = cancelled });
+        // The lock, the look at the account's proposals and the save are one transaction (see RulesChange.LockAsync).
+        string rulesAsRead = account.RestrictionsJson;
+        string? blocker = null;
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await db.InTransactionAsync(
+                async () =>
+                {
+                    if (!await RulesChange.LockAsync(db, accountId, rulesAsRead, cancellationToken))
+                    {
+                        blocker = RulesChange.ChangedMeanwhile;
+                        return;
+                    }
+
+                    (blocker, List<int> cancelled) = await RulesChange.PrepareAsync(db, accountId, userId, cancellationToken);
+                    if (blocker is not null)
+                    {
+                        return;
+                    }
+
+                    rules.ChangedAt = DateTime.UtcNow;
+                    account.RestrictionsJson = RiaJson.Serialize(rules);
+                    RiaAudit.Add(db, "DirectIndexRulesChanged", AuditTypes.Account, account.Id, userId, new { before, after = rules, cancelledProposals = cancelled });
+                    await db.SaveChangesAsync(cancellationToken);
+                },
+                cancellationToken
+            );
         }
         catch (DbUpdateConcurrencyException)
         {
-            // A proposal was approved, edited or picked up while this ran. Nothing was written.
+            // A waiting proposal was rejected, edited or cancelled while this ran. Nothing was written.
             db.ChangeTracker.Clear();
             return DirectIndexSaveResult.Refused(RiaConcurrency.ProposalChanged);
+        }
+
+        if (blocker is not null)
+        {
+            db.ChangeTracker.Clear();
+            return DirectIndexSaveResult.Refused(blocker);
         }
 
         db.ChangeTracker.Clear();

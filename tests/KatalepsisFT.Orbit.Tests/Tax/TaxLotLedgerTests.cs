@@ -133,11 +133,25 @@ public class TaxLotLedgerTests
     }
 
     [Fact]
-    public void Long_term_is_strictly_more_than_365_days()
+    public void Long_term_starts_the_day_after_the_anniversary_of_the_purchase()
     {
-        TaxLotLedger.IsLongTerm(Now.AddDays(-365), Now).ShouldBeFalse();
-        TaxLotLedger.IsLongTerm(Now.AddDays(-365).AddMinutes(-1), Now).ShouldBeTrue();
-        TaxLotLedger.IsLongTerm(Now.AddDays(-366), Now).ShouldBeTrue();
+        static DateTime Utc(int y, int m, int d, int h = 0, int min = 0) => new(y, m, d, h, min, 0, DateTimeKind.Utc);
+
+        // across a leap day: 366 days have passed on the anniversary, and it is still short term
+        TaxLotLedger.IsLongTerm(Utc(2023, 12, 9), Utc(2024, 12, 9)).ShouldBeFalse();
+        TaxLotLedger.IsLongTerm(Utc(2023, 12, 9), Utc(2024, 12, 10)).ShouldBeTrue();
+        // no leap day: 365 days on the anniversary
+        TaxLotLedger.IsLongTerm(Utc(2025, 3, 14), Utc(2026, 3, 14)).ShouldBeFalse();
+        TaxLotLedger.IsLongTerm(Utc(2025, 3, 14), Utc(2026, 3, 15)).ShouldBeTrue();
+        // the time of day does not count, only the day
+        TaxLotLedger.IsLongTerm(Utc(2025, 3, 14, 23, 59), Utc(2026, 3, 15, 0, 1)).ShouldBeTrue();
+        TaxLotLedger.IsLongTerm(Utc(2025, 3, 14, 0, 1), Utc(2026, 3, 14, 23, 59)).ShouldBeFalse();
+        // bought on 29 February: the anniversary is 28 February
+        TaxLotLedger.IsLongTerm(Utc(2024, 2, 29), Utc(2025, 2, 28)).ShouldBeFalse();
+        TaxLotLedger.IsLongTerm(Utc(2024, 2, 29), Utc(2025, 3, 1)).ShouldBeTrue();
+        // bought on 28 February before a leap year: 28 February is the anniversary, the 29th is long term
+        TaxLotLedger.IsLongTerm(Utc(2023, 2, 28), Utc(2024, 2, 28)).ShouldBeFalse();
+        TaxLotLedger.IsLongTerm(Utc(2023, 2, 28), Utc(2024, 2, 29)).ShouldBeTrue();
         TaxLotLedger.IsLongTerm(Now.AddDays(-30), Now).ShouldBeFalse();
     }
 
