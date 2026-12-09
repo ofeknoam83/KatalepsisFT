@@ -64,6 +64,14 @@ public sealed class ExecutionTimings
 
     /// <summary>Remaining quantity worth less than this (USD) counts as filled.</summary>
     public decimal DustUsd { get; init; } = 1m;
+
+    /// <summary>
+    /// Added here. Buys are sized to the cash the sells should bring in at the proposal's prices, so in an account
+    /// that holds no cash the last buy comes up short whenever prices move against it between proposal and fill.
+    /// A paper buy left short by no more than this share of the account's value is complete: it bought what the
+    /// cash could pay, and the order says by how much it was reduced. A larger shortfall still ends the order unfilled.
+    /// </summary>
+    public decimal CashShortfallTolerance { get; init; } = 0.0005m;
     public int MaxConcurrentProposals { get; init; } = 4;
     public TimeSpan ValuationInterval { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan ValuationStartDelay { get; init; } = TimeSpan.FromMinutes(1);

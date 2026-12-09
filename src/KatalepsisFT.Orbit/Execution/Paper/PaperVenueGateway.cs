@@ -83,7 +83,7 @@ public sealed class PaperVenueGateway(RiaDbContext db, IOptions<RiaPlatformOptio
 
                     if (quantity <= 0)
                     {
-                        return Reject("Insufficient paper cash.");
+                        return Reject(OutOfCash);
                     }
 
                     asset.AverageCost = asset.Quantity + quantity == 0 ? 0m : (asset.Quantity * asset.AverageCost + quantity * price) / (asset.Quantity + quantity);
@@ -196,6 +196,9 @@ public sealed class PaperVenueGateway(RiaDbContext db, IOptions<RiaPlatformOptio
         rows.Where(r => r.Instrument == instrument && r.Quantity != 0)
             .GroupBy(r => r.Symbol.Trim().ToUpperInvariant())
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Added here as a name for the text Katalepsis writes inline: the executor recognises a buy the cash cannot pay.</summary>
+    public const string OutOfCash = "Insufficient paper cash.";
 
     private static VenueOrderResult Reject(string error) => new() { Success = false, Status = RiaOrderStatus.Rejected, Error = error };
 }

@@ -256,6 +256,7 @@ public sealed class HarvestService(
                     WeightsAfter = weightsAfter,
                     EstimatedCostBps = sold + bought <= 0m ? 0m : Math.Round(cost / (sold + bought) * 10_000m, 2),
                     Harvest = plan,
+                    RulesChangedAt = model.Restrictions.ChangedAt,
                 }
             ),
             ChecksJson = RiaJson.Serialize(checks),

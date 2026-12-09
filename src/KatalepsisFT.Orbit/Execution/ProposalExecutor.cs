@@ -260,6 +260,7 @@ public sealed class ProposalExecutor(
         int consecutiveFailures = 0;
         int pauses = 0;
         bool remainderBelowMinimum = false;
+        bool remainderUnfunded = false;
         DateTime? lastChildAt = null;
         Stop? stop = null;
 
@@ -329,6 +330,16 @@ public sealed class ProposalExecutor(
                     break;
                 }
 
+                if (outcome.Failed && paper && parent is { Instrument: InstrumentType.Spot, Side: RiaOrderSide.Buy } && parent.Error == Paper.PaperVenueGateway.OutOfCash)
+                {
+                    // Added here: the cash is spent, so asking again cannot help. Whether the order is done is decided
+                    // below, by how much of it is left (see ExecutionTimings.CashShortfallTolerance).
+                    decimal shortUsd = Remaining(parent) * parent.ReferencePrice;
+                    remainderUnfunded = parent.FilledQuantity > 0 && shortUsd <= Math.Max(timings.DustUsd, proposal.NavUsd * timings.CashShortfallTolerance);
+                    endParent = true;
+                    break;
+                }
+
                 if (outcome.Failed)
                 {
                     consecutiveFailures++;
@@ -366,7 +377,12 @@ public sealed class ProposalExecutor(
             parent.Error = $"Remaining {Remaining(parent):0.########} is below the venue minimum and was left unfilled.";
         }
 
-        FinalizeParent(parent, stop?.Halted == true, remainderBelowMinimum);
+        if (remainderUnfunded)
+        {
+            parent.Error = $"Bought {parent.FilledQuantity:0.########} of {parent.Quantity:0.########}: the cash from the sells came to {Remaining(parent) * parent.ReferencePrice:0.00} USD less than planned.";
+        }
+
+        FinalizeParent(parent, stop?.Halted == true, remainderBelowMinimum || remainderUnfunded);
         await db.SaveChangesAsync(cancellationToken);
         return stop;
     }

@@ -63,6 +63,13 @@ public sealed class ProposalTargets
     public Dictionary<string, decimal> WeightsAfter { get; set; } = new();
     public decimal EstimatedCostBps { get; set; }
 
+    /// <summary>
+    /// Added here: which rules of the client the proposal was built under, as the moment they were last changed
+    /// (null: never). Approval compares it with the account's rules of that moment, so a proposal that was being
+    /// built while the rules changed cannot be approved, however the two were timed.
+    /// </summary>
+    public DateTime? RulesChangedAt { get; set; }
+
     /// <summary>Added here: for a tax-loss harvest, the lots it sells and what that is expected to realise.</summary>
     public Tax.HarvestPlan? Harvest { get; set; }
 }

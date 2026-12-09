@@ -127,6 +127,14 @@ internal sealed class ApproveProposalCommandHandler(RiaDbContext db, RiaReadMode
             return new ConflictEvent("The account changed its model after this proposal was generated; generate a new one.");
         }
 
+        // Added here: the same for the client's own rules (assets left out, largest weights). A change of them cancels
+        // the proposals that wait; this catches the one that was still being built while they changed.
+        if (proposal.Account is { } owner
+            && RiaReadModel.SafeDeserialize<RiaAccountRestrictions>(owner.RestrictionsJson).ChangedAt != RiaReadModel.SafeDeserialize<ProposalTargets>(proposal.TargetsJson).RulesChangedAt)
+        {
+            return new ConflictEvent("The client's rules changed after this proposal was generated; generate a new one.");
+        }
+
         // Two proposals of one account built from the same holdings would trade twice: only one may be in flight, and a
         // proposal older than the account's last execution is stale. Any fill counts as an execution, a halted one included.
         bool competing = await db.Proposals.AnyAsync(

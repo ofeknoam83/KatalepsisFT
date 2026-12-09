@@ -27,12 +27,22 @@ internal static class RulesChange
     /// </summary>
     public static async Task<(string? Blocker, List<int> Cancelled)> PrepareAsync(RiaDbContext db, int accountId, int userId, CancellationToken cancellationToken)
     {
-        if (await db.Proposals.AnyAsync(p => p.AccountId == accountId && (p.Status == ProposalStatus.Approved || p.Status == ProposalStatus.Executing), cancellationToken))
+        // One read of every proposal that is still alive, all of them tracked. Two reads (first "is one in flight?",
+        // then "which ones wait?") would let an approval commit in between: the proposal would be in neither answer,
+        // and the new rules would be saved beside a proposal approved under the old ones. Read together, either it is
+        // seen as in flight here, or it is tracked as waiting and its approval fails this save on the revision.
+        List<RiaProposal> alive = await db
+            .Proposals.Where(p =>
+                p.AccountId == accountId
+                && (p.Status == ProposalStatus.Draft || p.Status == ProposalStatus.PendingApproval || p.Status == ProposalStatus.Approved || p.Status == ProposalStatus.Executing)
+            )
+            .ToListAsync(cancellationToken);
+        if (alive.Any(p => p.Status is ProposalStatus.Approved or ProposalStatus.Executing))
         {
             return (InFlight, []);
         }
 
-        List<RiaProposal> open = await db.Proposals.Where(p => p.AccountId == accountId && (p.Status == ProposalStatus.Draft || p.Status == ProposalStatus.PendingApproval)).ToListAsync(cancellationToken);
+        List<RiaProposal> open = alive;
         foreach (RiaProposal proposal in open)
         {
             proposal.Status = ProposalStatus.Cancelled;

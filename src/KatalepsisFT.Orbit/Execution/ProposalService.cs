@@ -184,6 +184,7 @@ public sealed class ProposalService(
                     HoldingsBefore = evaluation.Valuation.Lines,
                     WeightsAfter = build.WeightsAfter,
                     EstimatedCostBps = build.EstimatedCostBps,
+                    RulesChangedAt = model.Restrictions.ChangedAt,
                 }
             ),
             ChecksJson = RiaJson.Serialize(checks),
