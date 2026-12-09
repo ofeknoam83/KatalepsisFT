@@ -5,6 +5,7 @@ Multi-manager portfolio monitor and order execution: a master fund split into sl
 - What it does and the delivery phases: [docs/plan.md](docs/plan.md)
 - The system as built, including order execution: [docs/system-architecture.md](docs/system-architecture.md)
 - The original monitoring design and its decisions: [docs/architecture.md](docs/architecture.md)
+- Orbit, the RIA and SMA part (firms, client accounts, model portfolios, direct indexing, tax lots): [docs/orbit-plan.md](docs/orbit-plan.md)
 
 ## Status
 
@@ -29,6 +30,9 @@ dotnet run --project src/KatalepsisFT.Worker -- --group core
 ```bash
 dotnet run --project src/KatalepsisFT.Jobs -- migrate
 ```
+
+Orbit is off unless `ORBIT_ENABLED=true` is set for the web service, the core worker and the jobs. With it,
+`migrate` also creates Orbit's tables and loads its example firms on real prices.
 
 Tests need a Postgres server where the user may create databases:
 

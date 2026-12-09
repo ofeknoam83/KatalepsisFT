@@ -28,6 +28,7 @@ export const routes: Routes = [
       { path: 'funds/:fundId/assets/:symbol', loadComponent: () => import('./funds/asset.page').then((m) => m.AssetPage) },
       { path: 'sleeves/:sleeveId', loadComponent: () => import('./funds/sleeve.page').then((m) => m.SleevePage) },
       { path: 'managers/:managerId', loadComponent: () => import('./funds/manager.page').then((m) => m.ManagerPage) },
+      { path: 'orbit', loadChildren: () => import('./orbit/orbit.routes').then((m) => m.ORBIT_ROUTES) },
       { path: 'admin/users', canActivate: [adminOnly], loadComponent: () => import('./pages/users.page').then((m) => m.UsersPage) },
       { path: 'admin/strategy-keys', canActivate: [adminOnly], loadComponent: () => import('./pages/strategy-keys.page').then((m) => m.StrategyKeysPage) },
       { path: 'admin/audit', canActivate: [adminOnly], loadComponent: () => import('./pages/audit.page').then((m) => m.AuditPage) },

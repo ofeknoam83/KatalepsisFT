@@ -1,0 +1,445 @@
+// Copied from Katalepsis Rest/ClientApp/src/app/ria/shared/ria-kit-pages.scss at commit 9847e4f.
+// Styles of the design kit, part 3: helpers of the redesigned pages (tables, policy groups, wizards, execution).
+// Loaded by RiaKitStylesComponent next to ria-kit.scss and ria-kit-layout.scss; scoped under .ria.
+.ria {
+  .ria-main > .ria-rc,
+  .ria-main > div > .ria-rc {
+    margin-bottom: 16px;
+  }
+  .ria-grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    align-items: start;
+
+    > .ria-rc {
+      margin-bottom: 0;
+    }
+  }
+  .ria-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .ria-mt {
+    margin-top: 12px;
+  }
+  .ria-ringwrap {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .ria-sdot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    vertical-align: middle;
+  }
+  .ria-delta {
+    font-weight: 500;
+
+    &.up {
+      color: var(--ok);
+    }
+    &.down {
+      color: var(--bad);
+    }
+  }
+  // policy: approved models grouped by kind
+  .ria-plabel {
+    display: flex;
+    align-items: baseline;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+
+    .n {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 400;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+  }
+  .ria-pg {
+    --k: var(--ria);
+    margin-bottom: 14px;
+
+    .pgh {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink);
+
+      .kd {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--k);
+      }
+      .n {
+        margin-left: auto;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+    }
+    .ria-chip {
+      padding-left: 10px;
+      background: color-mix(in srgb, var(--k) 9%, #fff);
+      box-shadow: inset 2px 0 0 var(--k);
+      color: var(--ink);
+    }
+    &.none {
+      .pgh {
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .ria-chip {
+        background: #fafbfc;
+        box-shadow: none;
+        color: var(--muted);
+      }
+    }
+  }
+  .ria-pdiv {
+    margin: 6px 0 10px;
+    border-top: 1px solid var(--line);
+  }
+  .ria-chip.bad {
+    background: var(--bad-bg);
+    font-weight: 500;
+    color: var(--bad);
+  }
+  // weight versus target cell of the holdings table
+  .ria-wcell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 52px 52px;
+    gap: 8px;
+    align-items: center;
+    min-width: 100px;
+
+    .pct {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .dark {
+      color: var(--ink);
+    }
+  }
+  .ria-dark {
+    color: var(--ink);
+  }
+  .ria-muted {
+    color: var(--muted);
+  }
+  .ria-ghost {
+    background: var(--line) !important;
+    color: #8a9a90 !important;
+  }
+  .ria-attn {
+    td:first-child {
+      width: 36px;
+      padding-right: 0;
+    }
+  }
+  .ria-cell-tight {
+    white-space: nowrap;
+  }
+}
+
+.ria {
+  .ria-tok {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 500;
+    color: var(--ink);
+
+    > i {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+  }
+  .ria-tile input[type='radio']:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.ria {
+  .ria-segs .c {
+    margin-left: 5px;
+    font-size: 12px;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .ria-segs .on .c {
+    color: var(--ink-2);
+  }
+  .ria-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+  // kill switch card of the execution page
+  .ria-rc.killcard {
+    border-color: #f3c1bb;
+
+    .rh {
+      border-bottom-color: #f3c1bb;
+      border-radius: 10px 10px 0 0;
+      background: #fff8f7;
+
+      h4 {
+        color: var(--bad);
+      }
+    }
+    p {
+      margin: 0 0 14px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--ink-2);
+    }
+    .rule {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fafbfc;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-2);
+
+      .anticon {
+        margin-top: 2px;
+        font-size: 15px;
+        color: var(--info);
+      }
+    }
+  }
+  .ria-rt .reason {
+    max-width: 360px;
+    color: var(--ink-2);
+  }
+  .ria-wdelta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 100px;
+
+    .pct {
+      width: 40px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ria-wb {
+      flex: 1;
+    }
+  }
+}
+
+// wizards: summary card, model groups, policy fields, wallet sections
+.ria {
+  .ria-wiz > div:first-child {
+    align-self: start;
+  }
+  .ria-summary {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    font-size: 13.5px;
+
+    .k {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .v {
+      overflow-wrap: anywhere;
+      color: var(--ink);
+    }
+  }
+  .ria-mg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 18px 0 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+
+    &:first-of-type {
+      margin-top: 10px;
+    }
+    .n {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--kft-fill);
+      font-size: 11px;
+      letter-spacing: 0;
+      color: var(--ink-2);
+
+      &.sel {
+        background: var(--ria-tint);
+        color: var(--ria);
+      }
+    }
+    &::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--line);
+    }
+  }
+  .ria-tiles.models {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 8px;
+
+    .ria-tile {
+      align-items: center;
+      padding: 10px 12px;
+
+      .tn {
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 13.5px;
+
+        > span:first-child {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+      .td {
+        margin-top: 3px;
+        font-size: 12px;
+      }
+      &.off .td {
+        color: var(--warn);
+      }
+    }
+  }
+  .ria-tiles.wal {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+
+    .ria-tile .tn {
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      width: 100%;
+
+      .nm {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .ria-tile.off {
+      opacity: 1;
+
+      .tn,
+      .td {
+        opacity: 0.62;
+      }
+      .bad {
+        margin-top: 3px;
+        font-size: 12px;
+        color: var(--bad);
+      }
+    }
+  }
+  .ria-tile > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .ria-pf {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0 20px;
+    margin-top: 16px;
+  }
+  .ria-sw {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px;
+    margin-top: 6px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+
+    .sr {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+  }
+  .ria-wsec {
+    padding: 16px 0 6px;
+
+    + .ria-wsec {
+      margin-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+    .wh {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--ink);
+
+      .ria-muted {
+        font-size: 12.5px;
+        font-weight: 400;
+      }
+    }
+  }
+  .ria-intro {
+    max-width: 780px;
+    margin: 0 0 16px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+  .ria-progress {
+    margin: 16px 0 0;
+    padding-left: 18px;
+    font-size: 13.5px;
+    line-height: 1.9;
+  }
+}
+
+// Orders table of a proposal: tighter cells so every column fits the card at 1440; figures stack right-aligned.
+.ria .ria-rt.dense.ord {
+  th:not(:first-child):not(:last-child),
+  td:not(:first-child):not(:last-child) {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  td.fill {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}

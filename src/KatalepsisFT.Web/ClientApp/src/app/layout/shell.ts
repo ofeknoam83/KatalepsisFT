@@ -1,8 +1,11 @@
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Store } from '@ngxs/store';
 import { NzDropDownModule } from 'ng-zorro-antd/dropdown';
 import { NzMenuModule } from 'ng-zorro-antd/menu';
+import { catchError, filter, map, of } from 'rxjs';
 import { LiveService } from '../core/live.service';
 import { Logout, SessionState } from '../core/session.state';
 import { SLEEVE_COLORS } from '../funds/models';
@@ -359,7 +362,7 @@ import { LoadFunds, ViewState } from '../funds/view.state';
         </div>
       </nz-dropdown-menu>
 
-      @if (fundId(); as id) {
+      @if (orbitSection() === null && fundId(); as id) {
         <div class="links">
           <div class="group">This fund</div>
           <a [routerLink]="['/funds', id]" routerLinkActive="on">
@@ -369,6 +372,28 @@ import { LoadFunds, ViewState } from '../funds/view.state';
           @for (sleeve of sleeves(); track sleeve.id; let i = $index) {
             <a class="sleeve" [routerLink]="['/sleeves', sleeve.id]" routerLinkActive="on"><i [style.background]="colors[i % colors.length]"></i>{{ sleeve.name }}</a>
           }
+        </div>
+      }
+
+      @if (orbitOn()) {
+        <div class="links" data-testid="orbit-nav">
+          <div class="group">Orbit</div>
+          <a routerLink="/orbit" [class.on]="orbitSection() === 'overview'">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="2.5" /><ellipse cx="9" cy="9" rx="7" ry="3" transform="rotate(-30 9 9)" /></svg>
+            Overview
+          </a>
+          <a routerLink="/orbit/models" [class.on]="orbitSection() === 'models'">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14.500l4-5 3 3 5-7" /><path d="M3 3v12h12" /></svg>
+            Models
+          </a>
+          <a routerLink="/orbit/proposals" [class.on]="orbitSection() === 'proposals'">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.500 2.500H11l2.500 2.500v10.500h-9z" /><path d="M6.500 9l1.500 1.500 3-3" /></svg>
+            Proposals
+          </a>
+          <a routerLink="/orbit/execution" [class.on]="orbitSection() === 'execution'">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2L4 10h4.500L8 16l6-8.500H9.500z" /></svg>
+            Execution
+          </a>
         </div>
       }
 
@@ -425,12 +450,42 @@ import { LoadFunds, ViewState } from '../funds/view.state';
 export class Shell {
   private readonly store = inject(Store);
   private readonly router = inject(Router);
+  private readonly http = inject(HttpClient);
   protected readonly live = inject(LiveService);
 
   protected readonly colors = SLEEVE_COLORS;
   protected readonly session = this.store.selectSignal(SessionState.session);
   protected readonly isAdmin = this.store.selectSignal(SessionState.isAdmin);
   protected readonly fundId = this.store.selectSignal(ViewState.fundId);
+  /** Orbit (RIA and SMA accounts) is optional: the group shows only when its status call answers `enabled`; a 404 or any error hides it. */
+  protected readonly orbitOn = toSignal(
+    this.http.get<{ enabled: boolean }>('/api/orbit/status').pipe(
+      map((status) => status.enabled === true),
+      catchError(() => of(false)),
+    ),
+    { initialValue: false },
+  );
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+  /** Which Orbit link is lit: a model's backtest belongs to Models; firms and accounts to Overview; null outside Orbit. */
+  protected readonly orbitSection = computed(() => {
+    const path = this.url().split(/[?#]/)[0];
+    if (path !== '/orbit' && !path.startsWith('/orbit/')) {
+      return null;
+    }
+
+    const section = path.slice('/orbit/'.length);
+    if (section.startsWith('models') || section.startsWith('backtests')) {
+      return 'models';
+    }
+
+    return section.startsWith('proposals') ? 'proposals' : section.startsWith('execution') ? 'execution' : 'overview';
+  });
   protected readonly funds = this.store.selectSignal(ViewState.funds);
   protected readonly sleeves = this.store.selectSignal(ViewState.sleeves);
 

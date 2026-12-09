@@ -1,0 +1,387 @@
+// Copied from Katalepsis Rest/ClientApp/src/app/ria/shared/ria-kit-layout.scss at commit 9847e4f.
+// Styles of the design kit, part 2 (timeline, banner, key-value list, step rail, card, tables, tiles, misc).
+// Loaded by RiaKitStylesComponent next to ria-kit.scss; scoped under .ria like everything else in the module.
+.ria {
+  // timeline
+  .ria-tl {
+    position: relative;
+    padding-left: 22px;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 8px;
+      bottom: 8px;
+      left: 7px;
+      width: 2px;
+      background: var(--line);
+    }
+    .ti {
+      position: relative;
+      padding: 6px 0 10px;
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 11px;
+        left: -19px;
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--line-2);
+        border-radius: 50%;
+        background: var(--kft-card);
+      }
+      &.ok::before {
+        border-color: var(--ok);
+        background: var(--ok);
+      }
+      &.bad::before {
+        border-color: var(--bad);
+        background: var(--bad);
+      }
+      &.now::before {
+        border-color: var(--ria);
+        background: var(--kft-card);
+        box-shadow: 0 0 0 3px var(--ria-tint);
+      }
+    }
+    .tt {
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    .ts {
+      font-size: 12px;
+      color: var(--muted);
+    }
+  }
+
+  // banner
+  .ria-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border: 1px solid;
+    border-radius: 10px;
+
+    .bi {
+      margin-top: 1px;
+      font-size: 18px;
+    }
+    .bt-wrap {
+      min-width: 0;
+    }
+    .bt {
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .bd {
+      font-size: 13px;
+      color: var(--ink-2);
+
+      &:empty {
+        display: none;
+      }
+    }
+    .bx {
+      display: flex;
+      flex: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+
+      &:empty {
+        display: none;
+      }
+    }
+    &.ok {
+      border-color: #bfe0c8;
+      background: var(--ok-bg);
+      .bi {
+        color: var(--ok);
+      }
+    }
+    &.warn {
+      border-color: #f3d9b4;
+      background: var(--warn-bg);
+      .bi {
+        color: var(--warn);
+      }
+    }
+    &.bad {
+      border-color: #f3c1bb;
+      background: var(--bad-bg);
+      .bi {
+        color: var(--bad);
+      }
+    }
+    &.info {
+      border-color: #bcd4ff;
+      background: var(--info-bg);
+      .bi {
+        color: var(--info);
+      }
+    }
+  }
+
+  // key-value list
+  .ria-kvl {
+    display: flex;
+    flex-direction: column;
+
+    .r {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 13.5px;
+    }
+    .ria-kv-host:last-child .r {
+      border-bottom: none;
+    }
+    .k {
+      flex: none;
+      color: var(--muted);
+    }
+    .v {
+      min-width: 0;
+      text-align: right;
+      overflow-wrap: anywhere;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  // step rail (wizards)
+  .ria-wiz {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 24px;
+
+    @media (max-width: 992px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .ria-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .rs {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      gap: 10px;
+      align-items: start;
+      padding: 10px 12px;
+      border-radius: 8px;
+
+      .n {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border: 1.5px solid var(--line-2);
+        border-radius: 50%;
+        background: var(--kft-card);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .t {
+        font-size: 14px;
+        color: var(--ink-2);
+      }
+      .d {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      &.done .n {
+        border-color: var(--ok);
+        color: var(--ok);
+        background: var(--ok-bg);
+      }
+      &.done .t {
+        color: var(--ink);
+      }
+      &.cur {
+        background: var(--ria-tint);
+
+        .n {
+          border-color: var(--ria);
+          color: #fff;
+          background: var(--ria);
+        }
+        .t {
+          font-weight: 600;
+          color: var(--ink);
+        }
+      }
+    }
+  }
+  .ria-wizfoot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  // card
+  .ria-rc {
+    margin-bottom: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--kft-card);
+    box-shadow: var(--kft-shadow);
+
+    .rh {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      min-height: 50px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--line);
+
+      h4 {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .sub {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .x {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+
+        &:empty {
+          display: none;
+        }
+      }
+    }
+    .rb {
+      padding: 16px 18px;
+
+      &.flush {
+        padding: 0;
+        overflow-x: auto;
+      }
+      &.tight {
+        padding: 10px 18px;
+      }
+    }
+    &.soft {
+      background: #fafbfc;
+    }
+  }
+  .ria-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+
+    > * {
+      min-width: 0;
+    }
+    @media (max-width: 1100px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  // tables of the kit
+  .ria-rt.dense {
+    th,
+    td {
+      padding-right: 8px;
+      padding-left: 8px;
+    }
+    th:first-child,
+    td:first-child {
+      padding-left: 14px;
+    }
+    th:last-child,
+    td:last-child {
+      padding-right: 14px;
+    }
+    .ria-ent {
+      gap: 9px;
+    }
+    .ria-dr {
+      gap: 6px;
+
+      .dbar {
+        width: 36px;
+      }
+    }
+  }
+  .ria-rt {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13.5px;
+
+    th {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fafbfc;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-align: left;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+      color: var(--ink-2);
+    }
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+    tbody tr:hover td {
+      background: #fafbfc;
+    }
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    td.num {
+      color: var(--ink);
+    }
+    .act {
+      text-align: right;
+      white-space: nowrap;
+
+      a {
+        font-weight: 500;
+        color: var(--ria);
+      }
+    }
+    tr.flag td {
+      background: #fffaf3;
+    }
+    // inside a table the cell sizes to its content, so names and sub-lines wrap instead of growing the row
+    .ria-ent .en,
+    .ria-ent .es {
+      overflow: visible;
+      white-space: normal;
+    }
+    .mono {
+      font-family: 'SFMono-Regular', Consolas, Menlo, monospace;
+      font-size: 12px;
+    }
+  }
+}

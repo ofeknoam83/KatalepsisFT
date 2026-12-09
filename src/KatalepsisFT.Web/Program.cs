@@ -105,6 +105,11 @@ builder.Services.AddApplication();
 builder.Services.AddMail();
 builder.Services.AddExecutionClient();
 
+// Orbit (RIA firms and client accounts). Registered always; it answers 404 and runs nothing unless ORBIT_ENABLED is true.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<KatalepsisFT.Orbit.Host.IUserAccessor, KatalepsisFT.Web.Orbit.OrbitUserAccessor>();
+KatalepsisFT.Orbit.DependencyInjection.AddRiaPlatform(builder.Services, builder.Configuration);
+
 // Live updates: with Key Value, workers and both web instances announce changes over it; without, this instance tells its own browsers.
 // Outgoing request logs print full addresses. Nothing secret is put in an address, and this keeps it that way if one ever is.
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
