@@ -14,6 +14,10 @@ public static partial class DependencyInjection
     {
         services.AddScoped<RiaReadModel>();
         services.AddScoped<CatalogueSync>();
+        services.AddScoped<DirectIndexing.DirectIndexService>();
+        services.AddScoped<Tax.TaxService>();
+        services.AddScoped<Statements.StatementService>();
+        services.AddScoped<Tax.HarvestService>();
         services.AddScoped<DemoMarketSource>();
         services.AddScoped<DemoSettlement>();
         services.AddScoped<DemoSeeder>();

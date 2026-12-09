@@ -1,6 +1,7 @@
-# Advisor workspace: RIA and SMA accounts in Katalepsis Fund Terminal
+# Orbit: RIA and SMA accounts in Katalepsis Fund Terminal
 
-Plan only. Nothing here is built. Written 9 December 2026 for a demo on 10 December.
+Written 9 December 2026 for a demo on 10 December, as a plan; the boxes below are ticked as each item was built
+and seen working in a browser. "Orbit" is the name of the Katalepsis RIA module; the plan first called it Advisor.
 
 ## What we are answering
 
@@ -52,12 +53,12 @@ orders onto this system's execution engine is the first job after the demo, not 
 
 Rules, the same ones the module was built under:
 
-1. New code lives in `src/KatalepsisFT.Advisor/`, `tests/KatalepsisFT.Advisor.Tests/`,
-   `src/KatalepsisFT.Web/Advisor/` and `ClientApp/src/app/advisor/`.
-2. Existing files get registration lines only: the solution, two project references, `Program.cs` of Web,
-   Worker and Jobs, `app.routes.ts`, one group in the side menu, the Dockerfile if a path needs it.
-3. Own tables, prefixed, with their own migration history. No existing table changes.
-4. One setting, `ADVISOR_ENABLED`. Off: no menu entry, the API answers 404, nothing runs. Rolling back is
+1. New code lives in `src/KatalepsisFT.Orbit/`, `tests/KatalepsisFT.Orbit.Tests/`,
+   `src/KatalepsisFT.Web/Orbit/` and `ClientApp/src/app/orbit/`.
+2. Existing files get registration lines only: the solution, three project references, `Program.cs` of Web,
+   Worker and Jobs, `app.routes.ts`, one group in the side menu, `render.yaml`.
+3. Own tables, prefixed `orbit_`, with their own migration history. No existing table changes.
+4. One setting, `ORBIT_ENABLED`. Off: no menu entry, the API answers 404, nothing runs. Rolling back is
    turning it off.
 5. Paper only. Testnet and live modes are not offered; the wallet step of the account wizard is hidden.
 
@@ -66,56 +67,58 @@ Rules, the same ones the module was built under:
 Each stage ends with the thing running locally, seen in a browser and screenshotted. Stage 1 alone is a
 complete demo.
 
-### Stage 1 — The module, moved (must have)
+### Stage 1 — The module, moved
 
-- [ ] 1.1 New project `KatalepsisFT.Advisor`: Domain, Engine, Execution, Backtests, Demo copied unchanged, each
-      file headed with its source path and commit
-- [ ] 1.2 Postgres: Npgsql provider, `text` columns, one fresh initial migration, migrate step added to the
-      deploy job
-- [ ] 1.3 Request handlers: result types, current user and roles taken from this system (Admin, Trader, Viewer)
-- [ ] 1.4 Market data: Binance public (the host this system already uses), Deribit public; market caps from
-      CoinGecko's public list in place of the CoinMarketCap client, with a stored fallback
-- [ ] 1.5 Controllers under `api/advisor`, cookie sign-in, audit entries written to this system's audit trail
-- [ ] 1.6 Background work (paper executor, valuation, backtests) in the core worker
-- [ ] 1.7 Copied tests run here (the module's own tests, about 12,000 lines)
-- [ ] 1.8 Screens copied to `app/advisor/`, six outside imports replaced, mounted at `/advisor`, "Advisor"
-      group in the side menu
-- [ ] 1.9 Restyle to this system's look: Inter, its colours, its tables, tags and page heads
-- [ ] 1.10 Demo data seeded by the deploy job; firm and client names checked against names already used here
-- [ ] 1.11 Run through in the browser: home, firm, account, model, proposal approve, execution to filled
+- [x] 1.1 New project `KatalepsisFT.Orbit`: Domain, Engine, Execution, Backtests, Demo copied, each file headed
+      with its source path and commit; every change from the source is marked where it is made
+- [x] 1.2 Postgres: Npgsql provider, `text` columns, a fresh initial migration, applied by the deploy job
+- [x] 1.3 Request handlers: result types, current user and roles taken from this system (Admin, Trader, Viewer)
+- [x] 1.4 Market data: Binance public (the host this system already uses), Deribit public; market caps from a
+      stored supply table times Binance's prices, in place of the CoinMarketCap client. CoinGecko's free list
+      was tried first and throttled after two calls, so it is only where the supply table came from
+- [x] 1.5 Controllers under `api/orbit`, cookie sign-in, every change written to this system's audit trail
+- [x] 1.6 Background work (paper executor, valuation, backtests) in the core worker
+- [x] 1.7 The module's own tests run here, adapted where the port changed behaviour, plus tests of what is new
+- [x] 1.8 Screens copied to `app/orbit/`, outside imports replaced, mounted at `/orbit`, "Orbit" group in the
+      side menu
+- [x] 1.9 Restyled to this system's look
+- [x] 1.10 Example data loaded by the deploy job. Changed from Katalepsis: it stands on real prices and is
+      settled against the live engine, so example accounts are valued and traded like any paper account
+- [x] 1.11 Run through in the browser: overview, firm, account, model, approve a proposal, filled on paper,
+      account valued again at once
 
-### Stage 2 — Direct indexing, per client (the Canvas answer)
+### Stage 2 — Direct indexing, per client
 
-- [ ] 2.1 "Customise" panel on an account that follows an index model: exclude assets, cap a weight; saved as
-      a new restriction version, target recalculated at once
-- [ ] 2.2 Client's index next to the parent index: weights side by side, number of holdings, active share
-- [ ] 2.3 Backtests of the index models run on real prices at seed time, so each model opens with its chart
-      and figures
+- [x] 2.1 "Customise" on an account that follows an index model: leave assets out, cap a weight. The excluded
+      weight goes to the rest of the index (the next asset in rank takes the place), not to cash
+- [x] 2.2 The client's index next to the published index: weights side by side, holdings, active share and
+      an expected tracking error from 90 days of returns; rules can be tried before they are saved
+- [x] 2.3 A two-year backtest on real prices queued for every model when the example data is loaded
 
-### Stage 3 — Tax lots and tax-loss harvesting (the Eaglebrook answer)
+### Stage 3 — Tax lots and tax-loss harvesting
 
-- [ ] 3.1 Tax lots per account, written from every fill and seeded for the demo accounts; unrealised gain or
-      loss per lot, short and long term
-- [ ] 3.2 Tax tab on the account: lots, losses available, realised this year, estimated saving at the
-      account's own tax rate
-- [ ] 3.3 "Harvest" proposal kind: sells loss lots above a threshold and buys back, through the same checks
-      and approval as a rebalance. Buy-back is a setting (at once, or after a waiting period)
-- [ ] 3.4 Firm and home pages: losses available across the book
+- [x] 3.1 Tax lots per account, written from every spot fill and seeded for the example accounts; sales close
+      lots highest cost first and record what each realised, short and long term
+- [x] 3.2 Tax card on the account: lots, losses available, realised this year, estimated saving at the
+      account's own rates. Retirement accounts are shown as not taxable
+- [x] 3.3 "Tax-loss harvest" proposal kind: sells loss lots and buys the same assets back at once, through the
+      same checks, approval and executor as a rebalance
+- [x] 3.4 Overview and firm pages: losses available across the book
 
 ### Stage 4 — What the client gets
 
-- [ ] 4.1 One-page client statement, printable: value, return against benchmark, holdings against target,
-      activity, realised gains and losses, fee
-- [ ] 4.2 Fee shown as accrued revenue per firm (basis points on assets). Display only; nothing is billed
+- [x] 4.1 One-page client statement, printable: value, change against bitcoin, holdings against target,
+      trading, tax position
+- [x] 4.2 Platform fee shown as a yearly figure and as accrued this quarter, per firm. Nothing is billed
 
 ### Stage 5 — Ready to present
 
 - [ ] 5.1 Pull request, CI green, merge, deploy, same run-through on the live site
-- [ ] 5.2 Demo guide pages for the advisor part: run of show, what to say, what not to click, what is not there
+- [ ] 5.2 Demo guide for the Orbit part: run of show, what to say, what not to click, what is not there
 
 ## Run of show the build is aimed at (about seven minutes)
 
-1. Advisor home: three RIAs, assets, how many accounts are off target, losses available to harvest.
+1. Orbit overview: three RIAs, assets, how many accounts are off target, losses available to harvest.
 2. One RIA: its clients, its policy, its fee.
 3. Model library, then "Digital Asset Top 10": what it holds today, how it has done against bitcoin.
 4. One client on that index: exclude two assets, cap bitcoin. The target changes while they watch.
@@ -146,7 +149,16 @@ complete demo.
 
 ## Not verified yet
 
-- That every copied file compiles here with only the changes listed (first hour of stage 1 settles it).
-- CoinGecko's public list answered from the build machine today; its limits from Render are not known.
-- Whether the copied tests need anything beyond the SQLite test package.
-- The exact time of the demo, which sets the freeze.
+- Nothing has run on Render. In particular Binance's futures address (funding rates, used by the models that
+  hold perpetuals) cannot be reached from the build machine, so those models were settled locally without it.
+- Models with options are shown as loaded: their example positions are named after invented contracts, so
+  they are not valued live and no proposal should be generated for them in a demo.
+- The wash-sale position is as reported in late 2026 and has to be re-checked before it is said aloud.
+
+## After the demo
+
+- Move Orbit's orders onto this system's execution engine (one way to trade), and its accounts into the
+  fund screens (risk, liquidity, compliance screening).
+- A custody connection per client account in place of the custodian label.
+- A licensed history of market caps, so index backtests use the constituents of the day.
+- Tax-aware rebalancing (choose which lots a rebalance sells), households, billing, client sign-in.

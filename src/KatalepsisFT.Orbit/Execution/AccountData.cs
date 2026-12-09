@@ -16,6 +16,21 @@ public sealed class AccountModelContext
     public RiaPolicy Policy { get; init; } = new();
     public RiaAccountRestrictions Restrictions { get; init; } = new();
 
+    /// <summary>
+    /// Added here: the model's definition as published. <see cref="Definition"/> is this client's own version of it
+    /// when the model is an index and the client excludes assets (see DirectIndexing.DirectIndex); otherwise the two are the same.
+    /// </summary>
+    public ModelDefinition ParentDefinition { get; init; } = new();
+
+    /// <summary>
+    /// Added here, for comparisons only: work the index out as it is published, with no regard to what this account
+    /// holds or when it last traded. (Between its monthly rebuilds an index keeps the constituents an account holds.)
+    /// </summary>
+    public bool AsPublished { get; init; }
+
+    /// <summary>Added here, for trying rules out: rebuild the index now, as saving the rules would.</summary>
+    public bool RebuildNow { get; init; }
+
     public ModelDefinition? ResolveBase(string code) => BaseDefinitions.TryGetValue(code, out ModelDefinition? d) ? d : null;
 }
 
@@ -58,14 +73,39 @@ public sealed class AccountData(RiaDbContext db)
         }
 
         RiaFirm? firm = account.Firm ?? await db.Firms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == account.FirmId, cancellationToken);
+        return Personalised(
+            subscription,
+            version,
+            definition,
+            bases,
+            RiaJson.Deserialize<RiaPolicy>(firm?.PolicyJson ?? "{}"),
+            RiaJson.Deserialize<RiaAccountRestrictions>(account.RestrictionsJson)
+        );
+    }
+
+    /// <summary>
+    /// Added here. The context for one client: where the model (or the model it is built on) is an index, the assets
+    /// the firm and the client exclude are taken out of the index itself, so the rest of it is reweighted.
+    /// </summary>
+    public static AccountModelContext Personalised(
+        RiaSubscription subscription,
+        RiaModelVersion version,
+        ModelDefinition parent,
+        IReadOnlyDictionary<string, ModelDefinition> bases,
+        RiaPolicy policy,
+        RiaAccountRestrictions restrictions
+    )
+    {
+        List<string> excluded = policy.RestrictedAssets.Concat(restrictions.ExcludedAssets).ToList();
         return new AccountModelContext
         {
             Subscription = subscription,
             Version = version,
-            Definition = definition,
-            BaseDefinitions = bases,
-            Policy = RiaJson.Deserialize<RiaPolicy>(firm?.PolicyJson ?? "{}"),
-            Restrictions = RiaJson.Deserialize<RiaAccountRestrictions>(account.RestrictionsJson),
+            Definition = DirectIndexing.DirectIndex.Personalise(parent, excluded),
+            ParentDefinition = parent,
+            BaseDefinitions = bases.ToDictionary(b => b.Key, b => DirectIndexing.DirectIndex.Personalise(b.Value, excluded), StringComparer.OrdinalIgnoreCase),
+            Policy = policy,
+            Restrictions = restrictions,
         };
     }
 

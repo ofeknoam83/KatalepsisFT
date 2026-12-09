@@ -71,7 +71,33 @@ public sealed class AccountEvaluator(
             .ToListAsync(cancellationToken);
 
         AccountState state = AccountStateBuilder.Build(valuation, model.Definition, lastRebalanceAt, navs.Count == 0 ? 0m : navs.Max());
+        if (DirectIndexing.DirectIndex.Applies(model.Definition))
+        {
+            // Added here. An index is rebuilt on its calendar; in between it keeps the constituents the account holds.
+            // A client whose own rules changed since the last trade cannot wait for the calendar: their index is
+            // rebuilt now. The same holds when rules are being tried out, and the published index ignores the account.
+            bool rulesChanged = model.Restrictions.ChangedAt is DateTime changed && (lastRebalanceAt is null || changed > lastRebalanceAt);
+            if (model.AsPublished || model.RebuildNow || rulesChanged)
+            {
+                state = new AccountState
+                {
+                    NavUsd = state.NavUsd,
+                    SpotWeights = state.SpotWeights,
+                    PerpWeights = state.PerpWeights,
+                    Options = state.Options,
+                    CurrentConstituents = model.AsPublished ? [] : state.CurrentConstituents,
+                    LastRebalanceAt = null,
+                    PeakNavUsd = state.PeakNavUsd,
+                };
+            }
+        }
         TargetPortfolio raw = engine.Calculate(model.Definition, market, state, model.ResolveBase);
+        if (DirectIndexing.DirectIndex.Applies(model.Definition))
+        {
+            // Added here: on an index, a client's cap on one asset hands the excess to the other constituents, not to cash.
+            decimal indexCap = model.Definition.Index!.Weighting == "equal" ? 1m : model.Definition.Index.CapWeight;
+            DirectIndexing.DirectIndex.ApplyCaps(raw.SpotWeights, model.Restrictions.MaxWeights, model.Definition.CashAsset, indexCap);
+        }
         PolicyOutcome policy = TargetPolicy.Apply(
             raw,
             model.Definition.CashAsset,

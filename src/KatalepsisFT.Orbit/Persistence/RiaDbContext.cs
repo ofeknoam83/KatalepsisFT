@@ -66,6 +66,11 @@ public class RiaDbContext(DbContextOptions<RiaDbContext> options) : DbContext(op
     public DbSet<RiaAuditEvent> AuditEvents => Set<RiaAuditEvent>();
     public DbSet<RiaWorkerHeartbeat> WorkerHeartbeats => Set<RiaWorkerHeartbeat>();
 
+    // Added here: tax lots (see Tax/).
+    public DbSet<Tax.RiaTaxLot> TaxLots => Set<Tax.RiaTaxLot>();
+    public DbSet<Tax.RiaRealisedGain> RealisedGains => Set<Tax.RiaRealisedGain>();
+    public DbSet<Tax.RiaTaxProfile> TaxProfiles => Set<Tax.RiaTaxProfile>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(RiaDbContext).Assembly);

@@ -16,7 +16,13 @@ namespace KatalepsisFT.Orbit.Demo;
 /// </summary>
 // Changed from Katalepsis: given a market source the history stands on real prices, and given a settlement the
 // seeded accounts are then brought in line with the live engine (see DemoMarketSource and DemoSettlement).
-public sealed class DemoSeeder(RiaDbContext db, CatalogueSync catalogueSync, DemoMarketSource? marketSource = null, DemoSettlement? settlement = null)
+public sealed class DemoSeeder(
+    RiaDbContext db,
+    CatalogueSync catalogueSync,
+    DemoMarketSource? marketSource = null,
+    DemoSettlement? settlement = null,
+    Integration.MarketData.BinancePublicClient? binance = null
+)
 {
     public const string SnapshotSource = "Demo";
     public const decimal PaperCostBps = 10m;
@@ -68,6 +74,16 @@ public sealed class DemoSeeder(RiaDbContext db, CatalogueSync catalogueSync, Dem
         if (seeded.Count > 0 && market.IsReal && settlement is not null)
         {
             await settlement.RunAsync(seeded, ct);
+        }
+
+        if (settlement is not null)
+        {
+            if (seeded.Count > 0 && market.IsReal && binance is not null)
+            {
+                await settlement.SeedTaxLotsAsync(seeded, binance, ct);
+            }
+
+            await settlement.QueueBacktestsAsync(ct);
         }
 
         return new DemoResultDto(
@@ -180,8 +196,10 @@ public sealed class DemoSeeder(RiaDbContext db, CatalogueSync catalogueSync, Dem
                 OptionsAllowed = model is not null && ModelTraits.RequiresOptions(model.Definition),
                 RestrictionsJson = RiaJson.Serialize(new RiaAccountRestrictions()),
                 CashAsset = model?.Definition.CashAsset ?? "USDC",
-                MaxOrderUsd = 250_000m,
-                MaxDailyNotionalUsd = 2_500_000m,
+                // Changed from Katalepsis (250,000 and 2,500,000 for every account): the caps follow the size of the
+                // account, so reshaping a large account's index in one go is not stopped by a cap meant for a small one.
+                MaxOrderUsd = Math.Max(250_000m, Math.Round(a.StartNavUsd * 0.25m, 0)),
+                MaxDailyNotionalUsd = Math.Max(2_500_000m, Math.Round(a.StartNavUsd * 2m, 0)),
                 CreatedAt = dates[0],
                 CreatedByUserId = userId,
             };

@@ -71,6 +71,9 @@ public enum ProposalKind : byte
     Rebalance = 0,
     InitialInvestment = 1,
     Liquidation = 2,
+
+    /// <summary>Added here: sells lots held at a loss and buys them back, to realise the loss for tax.</summary>
+    TaxLossHarvest = 3,
 }
 
 public enum ProposalStatus : byte

@@ -1144,6 +1144,171 @@ namespace KatalepsisFT.Orbit.Persistence.Migrations
                     b.ToTable("orbit_worker_heartbeats", (string)null);
                 });
 
+            modelBuilder.Entity("KatalepsisFT.Orbit.Tax.RiaRealisedGain", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTime>("AcquiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acquired_at");
+
+                    b.Property<string>("Asset")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("asset");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("cost_usd");
+
+                    b.Property<DateTime>("DisposedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disposed_at");
+
+                    b.Property<int>("FillId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fill_id");
+
+                    b.Property<decimal>("GainUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gain_usd");
+
+                    b.Property<bool>("LongTerm")
+                        .HasColumnType("boolean")
+                        .HasColumnName("long_term");
+
+                    b.Property<int?>("LotId")
+                        .HasColumnType("integer")
+                        .HasColumnName("lot_id");
+
+                    b.Property<decimal>("ProceedsUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("proceeds_usd");
+
+                    b.Property<int?>("ProposalId")
+                        .HasColumnType("integer")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("quantity");
+
+                    b.HasKey("Id")
+                        .HasName("pk_orbit_realised_gains");
+
+                    b.HasIndex("ProposalId")
+                        .HasDatabaseName("ix_orbit_realised_gains_proposal_id");
+
+                    b.HasIndex("AccountId", "DisposedAt")
+                        .HasDatabaseName("ix_orbit_realised_gains_account_id_disposed_at");
+
+                    b.HasIndex("FillId", "LotId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_orbit_realised_gains_fill_id_lot_id");
+
+                    b.ToTable("orbit_realised_gains", (string)null);
+                });
+
+            modelBuilder.Entity("KatalepsisFT.Orbit.Tax.RiaTaxLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTime>("AcquiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acquired_at");
+
+                    b.Property<string>("Asset")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("asset");
+
+                    b.Property<decimal>("CostPerUnitUsd")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("cost_per_unit_usd");
+
+                    b.Property<int?>("FillId")
+                        .HasColumnType("integer")
+                        .HasColumnName("fill_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("quantity");
+
+                    b.Property<decimal>("RemainingQuantity")
+                        .HasPrecision(28, 10)
+                        .HasColumnType("numeric(28,10)")
+                        .HasColumnName("remaining_quantity");
+
+                    b.HasKey("Id")
+                        .HasName("pk_orbit_tax_lots");
+
+                    b.HasIndex("FillId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_orbit_tax_lots_fill_id");
+
+                    b.HasIndex("AccountId", "Asset")
+                        .HasDatabaseName("ix_orbit_tax_lots_account_id_asset");
+
+                    b.ToTable("orbit_tax_lots", (string)null);
+                });
+
+            modelBuilder.Entity("KatalepsisFT.Orbit.Tax.RiaTaxProfile", b =>
+                {
+                    b.Property<int>("AccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("account_id");
+
+                    b.Property<decimal>("HarvestThresholdUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("harvest_threshold_usd");
+
+                    b.Property<int>("LastFillId")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_fill_id");
+
+                    b.Property<decimal>("LongTermRate")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)")
+                        .HasColumnName("long_term_rate");
+
+                    b.Property<decimal>("ShortTermRate")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)")
+                        .HasColumnName("short_term_rate");
+
+                    b.HasKey("AccountId")
+                        .HasName("pk_orbit_tax_profiles");
+
+                    b.ToTable("orbit_tax_profiles", (string)null);
+                });
+
             modelBuilder.Entity("KatalepsisFT.Orbit.Domain.RiaAccount", b =>
                 {
                     b.HasOne("KatalepsisFT.Orbit.Domain.RiaFirm", "Firm")

@@ -102,6 +102,177 @@ public sealed class DemoSettlement(
         return settled.Count;
     }
 
+    /// <summary>
+    /// Queues one backtest over the last two years for every model that has none, so each model opens with figures
+    /// and a chart. The backtest worker runs them on real prices, one at a time.
+    /// </summary>
+    public async Task<int> QueueBacktestsAsync(CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        DateTime end = time.GetUtcNow().UtcDateTime.Date.AddDays(-1);
+        DateTime start = end.AddYears(-2);
+        var models = await db
+            .Models.AsNoTracking()
+            .Where(m => m.CurrentVersionId != null)
+            .Select(m => new { m.Id, m.Code, VersionId = m.CurrentVersionId!.Value })
+            .ToListAsync(cancellationToken);
+        HashSet<int> covered = (await db.BacktestRuns.AsNoTracking().Select(r => r.ModelVersionId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+        Dictionary<int, RiaModelVersion> versions = await db.ModelVersions.AsNoTracking().Where(v => models.Select(m => m.VersionId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, cancellationToken);
+        int queued = 0;
+        foreach (var model in models.Where(m => !covered.Contains(m.VersionId) && versions.ContainsKey(m.VersionId)).OrderBy(m => m.Id))
+        {
+            RiaModelVersion version = versions[model.VersionId];
+            var payload = new Features.Backtesting.BacktestRequestPayload
+            {
+                ModelId = model.Id,
+                ModelCode = model.Code,
+                ModelVersionId = version.Id,
+                DefinitionHash = version.DefinitionHash,
+                Start = start,
+                End = end,
+                InitialNavUsd = 1_000_000m,
+            };
+            db.BacktestRuns.Add(
+                new RiaBacktestRun
+                {
+                    ModelVersionId = version.Id,
+                    Status = BacktestStatus.Queued,
+                    RequestJson = RiaJson.Serialize(payload),
+                    IsApproximate = Features.Common.ModelTraits.RequiresOptions(Features.Common.ModelTraits.Parse(version.DefinitionJson)),
+                    CreatedAt = time.GetUtcNow().UtcDateTime,
+                    CreatedByUserId = 0,
+                }
+            );
+            queued++;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return queued;
+    }
+
+    /// <summary>
+    /// Gives every example account tax lots for what it holds: each spot holding is split into five purchases spread
+    /// over the eighteen months of its history, each at the real price of its day, weighted so that what the lots
+    /// cost in total is what the account's history says was put in. Fills from then on are the ledger's.
+    /// </summary>
+    public async Task<int> SeedTaxLotsAsync(IReadOnlyCollection<string> firmNames, Integration.MarketData.BinancePublicClient binance, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        DateTime today = time.GetUtcNow().UtcDateTime.Date;
+        int[] daysAgo = [510, 400, 275, 150, 40];
+        // Two ways the same holding could have been built up: mostly early, or mostly lately. Each account gets the
+        // mix of the two whose total cost matches what was put into it, so its lots agree with its history.
+        decimal[] early = [0.30m, 0.25m, 0.20m, 0.15m, 0.10m];
+        decimal[] late = [0.02m, 0.03m, 0.05m, 0.30m, 0.60m];
+        List<RiaAccount> accounts = await db.Accounts.AsNoTracking().Where(a => a.IsDemo && firmNames.Contains(a.Firm!.Name)).OrderBy(a => a.Id).ToListAsync(cancellationToken);
+        int lots = 0;
+        foreach (RiaAccount account in accounts)
+        {
+            if (await db.TaxLots.AnyAsync(l => l.AccountId == account.Id, cancellationToken))
+            {
+                continue;
+            }
+
+            string cash = RiaAssets.Normalize(account.CashAsset);
+            List<RiaPaperHolding> held = (await db.PaperHoldings.Where(h => h.AccountId == account.Id && h.Instrument == InstrumentType.Spot && h.Quantity > 0m).ToListAsync(cancellationToken))
+                .Where(h => !string.Equals(h.Symbol, cash, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var prices = new Dictionary<int, decimal[]>();
+            decimal costEarly = 0m,
+                costLate = 0m,
+                valueNow = 0m;
+            foreach (RiaPaperHolding holding in held)
+            {
+                Integration.MarketData.DailySeries? series;
+                try
+                {
+                    series = await binance.GetRecentDailyAsync(holding.Symbol, 550, cancellationToken);
+                }
+                catch (Integration.MarketData.MarketDataUnavailableException)
+                {
+                    series = null;
+                }
+
+                decimal[] onDay = daysAgo.Select(d => PriceOn(series, today.AddDays(-d)) ?? holding.AverageCost).ToArray();
+                prices[holding.Id] = onDay;
+                costEarly += holding.Quantity * onDay.Select((p, i) => p * early[i]).Sum();
+                costLate += holding.Quantity * onDay.Select((p, i) => p * late[i]).Sum();
+                valueNow += holding.Quantity * (series?.LatestPrice ?? holding.AverageCost);
+            }
+
+            decimal firstNav = await db.PositionSnapshots.Where(x => x.AccountId == account.Id).OrderBy(x => x.AsOf).Select(x => x.NavUsd).FirstOrDefaultAsync(cancellationToken);
+            decimal lastNav = await db.PositionSnapshots.Where(x => x.AccountId == account.Id).OrderByDescending(x => x.AsOf).Select(x => x.NavUsd).FirstOrDefaultAsync(cancellationToken);
+            decimal paidIn = lastNav <= 0m ? costEarly : firstNav * Math.Min(1m, valueNow / lastNav);
+            decimal mix = costEarly == costLate ? 0m : Math.Clamp((costEarly - paidIn) / (costEarly - costLate), 0m, 1m);
+
+            foreach (RiaPaperHolding holding in held)
+            {
+                decimal cost = 0m;
+                for (int i = 0; i < daysAgo.Length; i++)
+                {
+                    decimal share = early[i] * (1m - mix) + late[i] * mix;
+                    decimal quantity = Math.Round(holding.Quantity * share, 8);
+                    decimal price = prices[holding.Id][i];
+                    if (quantity <= 0m)
+                    {
+                        continue;
+                    }
+
+                    db.TaxLots.Add(
+                        new Tax.RiaTaxLot
+                        {
+                            AccountId = account.Id,
+                            Asset = RiaAssets.Normalize(holding.Symbol),
+                            AcquiredAt = today.AddDays(-daysAgo[i]).AddHours(14),
+                            Quantity = quantity,
+                            RemainingQuantity = quantity,
+                            CostPerUnitUsd = price,
+                        }
+                    );
+                    cost += quantity * price;
+                    lots++;
+                }
+
+                // The holding's average cost is that of its lots, so the two views of cost agree.
+                holding.AverageCost = holding.Quantity <= 0m ? holding.AverageCost : Math.Round(cost / holding.Quantity, 8);
+            }
+
+            // Fills that came before the lots (the seeded history, the settlement) are not turned into lots again.
+            int lastFill = await db.Fills.Where(f => f.Order!.ProposalOrder!.Proposal!.AccountId == account.Id).Select(f => (int?)f.Id).MaxAsync(cancellationToken) ?? 0;
+            Tax.RiaTaxProfile? profile = await db.TaxProfiles.FirstOrDefaultAsync(p => p.AccountId == account.Id, cancellationToken);
+            if (profile is null)
+            {
+                db.TaxProfiles.Add(new Tax.RiaTaxProfile { AccountId = account.Id, LastFillId = lastFill });
+            }
+            else
+            {
+                profile.LastFillId = lastFill;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+
+        return lots;
+    }
+
+    /// <summary>The last close on or before <paramref name="day"/>; the first close there is when the asset started trading later.</summary>
+    private static decimal? PriceOn(Integration.MarketData.DailySeries? series, DateTime day)
+    {
+        if (series is null || series.Closes.Count == 0)
+        {
+            return null;
+        }
+
+        decimal? found = null;
+        for (int i = 0; i < series.Days.Count && series.Days[i].Date <= day.Date; i++)
+        {
+            found = series.Closes[i];
+        }
+
+        return found ?? series.Closes[0];
+    }
+
     private async Task<bool> SettleAsync(RiaAccount account, DemoDrift drift, CancellationToken cancellationToken)
     {
         AccountModelContext? model = await data.LoadModelAsync(account, cancellationToken);

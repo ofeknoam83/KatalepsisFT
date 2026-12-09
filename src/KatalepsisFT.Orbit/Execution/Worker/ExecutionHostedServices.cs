@@ -125,7 +125,7 @@ public sealed class RiaExecutorHostedService(
 
     /// <summary>
     /// Added here; Katalepsis waits for the hourly valuation. Once a proposal has ended the account is valued at once,
-    /// so its page shows the holdings and the drift the trades left behind. A failure here is logged and nothing more:
+    /// so its page shows the holdings, the drift and the tax lots the trades left behind. A failure here is logged and nothing more:
     /// the trades are done and the hourly valuation will catch up.
     /// </summary>
     private async Task ValueAfterAsync(int proposalId, ProposalStatus? ended, CancellationToken stoppingToken)
@@ -139,6 +139,8 @@ public sealed class RiaExecutorHostedService(
         {
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
             int accountId = await scope.ServiceProvider.GetRequiredService<RiaDbContext>().Proposals.AsNoTracking().Where(p => p.Id == proposalId).Select(p => p.AccountId).FirstAsync(stoppingToken);
+            // The fills become tax lots and realised gains first, so the tax page is right as soon as the trades are.
+            await scope.ServiceProvider.GetRequiredService<Tax.TaxService>().SyncFillsAsync(accountId, stoppingToken);
             await scope.ServiceProvider.GetRequiredService<IAccountValuationService>().ValueAccountAsync(accountId, stoppingToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

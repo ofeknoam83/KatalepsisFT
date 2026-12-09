@@ -19,6 +19,10 @@ public static class AssetCategories
     {
         "USDT", "USDC", "DAI", "FDUSD", "TUSD", "USDE", "PYUSD", "USDS", "USD1", "USDP", "BUSD", "FRAX", "USDD", "GUSD", "LUSD",
         "USDY", "USDX", "USDB", "EURC", "EURT", "RLUSD", "USD0", "BFUSD", "SUSDE", "XAUT", "PAXG",
+        // Added here: dollar and euro tokens, tokenised funds and gold in the supply table below that Katalepsis'
+        // list does not know. Without tags from a data source, the list is the only thing that keeps them out of an index.
+        "USDG", "U", "OUSD", "USDF", "USDGO", "GHO", "YLDS", "REUSD", "EURSAFO", "SAFO", "USYC", "BUIDL", "USTB", "SOFID",
+        "JAAA", "EUTBL", "OUSG", "KAU",
     };
 
     private static readonly HashSet<string> KnownWrapped = new(StringComparer.OrdinalIgnoreCase)
@@ -30,7 +34,7 @@ public static class AssetCategories
     private static readonly HashSet<string> KnownMemes = new(StringComparer.OrdinalIgnoreCase)
     {
         "DOGE", "SHIB", "PEPE", "BONK", "WIF", "FLOKI", "TRUMP", "BRETT", "POPCAT", "MOG", "FARTCOIN", "SPX", "PENGU", "MEW",
-        "BOME", "TURBO", "NEIRO", "PNUT", "BABYDOGE", "MEME", "DOGS", "BABY",
+        "BOME", "TURBO", "NEIRO", "PNUT", "BABYDOGE", "MEME", "DOGS", "BABY", "APEPE",
     };
 
     public static IReadOnlyList<string> FromTags(string symbol, IEnumerable<string> tags)

@@ -62,4 +62,7 @@ public sealed class ProposalTargets
     /// <summary>Weight per asset (spot) after all orders fill, for the "before → after" column.</summary>
     public Dictionary<string, decimal> WeightsAfter { get; set; } = new();
     public decimal EstimatedCostBps { get; set; }
+
+    /// <summary>Added here: for a tax-loss harvest, the lots it sells and what that is expected to realise.</summary>
+    public Tax.HarvestPlan? Harvest { get; set; }
 }

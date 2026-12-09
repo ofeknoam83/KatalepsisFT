@@ -26,4 +26,10 @@ public sealed class RiaAccountRestrictions
 
     /// <summary>Per-asset maximum weight overrides, 0..1 (e.g. "SOL": 0.05).</summary>
     public Dictionary<string, decimal> MaxWeights { get; set; } = new();
+
+    /// <summary>
+    /// Added here: when the client's own index rules were last set. A change of rules is a reason to rebuild the
+    /// client's index at once, whatever the index's calendar says (see Execution/AccountEvaluator.cs).
+    /// </summary>
+    public DateTime? ChangedAt { get; set; }
 }
