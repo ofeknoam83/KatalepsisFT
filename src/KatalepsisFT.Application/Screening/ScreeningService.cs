@@ -64,6 +64,9 @@ public sealed class ScreeningRequestValidator : AbstractValidator<ScreeningReque
 }
 
 /// <summary>What the wallet of a connection was last found to be, for the tag on the Connections page.</summary>
+/// <param name="Checks">How many checks were removed.</param>
+public sealed record ScreeningRemovedDto(int Checks);
+
 public sealed record WalletScreeningDto(long CheckId, ScreeningState State, ReviewState Review, string Summary, DateTimeOffset CheckedAt);
 
 /// <summary>
@@ -515,6 +518,37 @@ public sealed class ScreeningService(
         }
 
         check.Record(ScreeningActionKind.Checked, now, actor?.UserId, actor?.Name, Cut(why, 2000));
+    }
+
+    // ---------------------------------------------------------------- removing
+
+    /// <summary>
+    /// Removes the checks of a fund that people asked for, with their history, and the alerts that flagged checks
+    /// raised, so that checks made to try the screen out do not stay on it. The check of every connected wallet is
+    /// kept: it says how that wallet stands today, and the fund's alert is raised again at once if one of them waits
+    /// for review. The fund's rules are kept too.
+    /// </summary>
+    /// <returns>How many checks were removed; an error when one of them was being changed at the same moment; not found for a fund that does not exist.</returns>
+    public async Task<AlertChange<ScreeningRemovedDto>> RemoveAskedForAsync(int fundId, CancellationToken cancellationToken)
+    {
+        if (!await database.Funds.AnyAsync(f => f.Id == fundId, cancellationToken))
+        {
+            return AlertChange<ScreeningRemovedDto>.NotFound;
+        }
+
+        // Everything but the checks of connected wallets: what people asked for, and what is left of wallets no longer connected.
+        List<ScreeningCheck> checks = await database.ScreeningChecks.Where(c => c.FundId == fundId && (!c.Automatic || c.ConnectionId == null)).ToListAsync(cancellationToken);
+        List<Alert> alerts = await database.Alerts.Where(a => a.Rule.FundId == fundId && a.Rule.Metric == AlertMetric.FlaggedChecksWaitingForReview).ToListAsync(cancellationToken);
+        database.ScreeningChecks.RemoveRange(checks);
+        database.Alerts.RemoveRange(alerts);
+        if (!await SaveUnlessChangedAsync(cancellationToken))
+        {
+            return AlertChange<ScreeningRemovedDto>.Refused("One of these checks was being changed at the same moment, so nothing was removed. Try again.");
+        }
+
+        // With its alerts gone, a fund whose wallet still waits for review gets its alert back from this.
+        await AfterChangeAsync(fundId, reviewMayHaveChanged: alerts.Count > 0, cancellationToken);
+        return new AlertChange<ScreeningRemovedDto>(new ScreeningRemovedDto(checks.Count), null);
     }
 
     // ---------------------------------------------------------------- review

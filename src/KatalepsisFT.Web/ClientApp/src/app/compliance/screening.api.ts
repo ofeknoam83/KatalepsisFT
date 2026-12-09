@@ -16,6 +16,11 @@ export class ScreeningApi {
     return this.http.post<ScreeningCheck>(`/api/funds/${fundId}/screenings`, { input });
   }
 
+  /** Removes the checks people asked for on the fund and the alerts they raised. Connected wallets keep theirs. */
+  removeAskedFor(fundId: number): Observable<{ checks: number }> {
+    return this.http.delete<{ checks: number }>(`/api/funds/${fundId}/screenings`);
+  }
+
   again(id: number): Observable<ScreeningCheck> {
     return this.http.post<ScreeningCheck>(`/api/screenings/${id}/again`, {});
   }
