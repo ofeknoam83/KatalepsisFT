@@ -6,6 +6,7 @@ import { Store } from '@ngxs/store';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzInputModule } from 'ng-zorro-antd/input';
+import { NzPopconfirmModule } from 'ng-zorro-antd/popconfirm';
 import { NzSegmentedModule } from 'ng-zorro-antd/segmented';
 import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
@@ -37,7 +38,7 @@ const ACTION_TEXT: Record<ScreeningAction['kind'], string> = {
  */
 @Component({
   selector: 'app-compliance-panel',
-  imports: [DatePipe, DecimalPipe, FormsModule, NzAlertModule, NzButtonModule, NzInputModule, NzSegmentedModule, NzSelectModule, NzSpinModule, NzTableModule, NzTagModule],
+  imports: [DatePipe, DecimalPipe, FormsModule, NzAlertModule, NzButtonModule, NzInputModule, NzPopconfirmModule, NzSegmentedModule, NzSelectModule, NzSpinModule, NzTableModule, NzTagModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as message) {
@@ -127,6 +128,24 @@ const ACTION_TEXT: Record<ScreeningAction['kind'], string> = {
         <h3>
           Checks
           <span style="flex:1"></span>
+          @if (isAdmin() && askedFor() > 0) {
+            <button
+              nz-button
+              nzSize="small"
+              nzDanger
+              [disabled]="busy()"
+              nz-popconfirm
+              [nzPopconfirmTitle]="'Remove the ' + (askedFor() === 1 ? 'check' : askedFor() + ' checks') + ' people asked for on this fund, with their history and the alerts they raised? Checks of connected wallets stay. The removal is written to the audit trail.'"
+              nzPopconfirmPlacement="bottomRight"
+              [nzPopconfirmOverlayStyle]="{ maxWidth: '440px' }"
+              nzOkText="Remove"
+              nzOkDanger
+              (nzOnConfirm)="removeAskedFor()"
+              data-testid="screening-remove"
+            >
+              Remove checks
+            </button>
+          }
           <nz-segmented [nzOptions]="filters" [ngModel]="shown()" (nzValueChange)="shown.set($any($event))" data-testid="screening-filter" />
         </h3>
         <nz-table [nzData]="rows()" nzTemplateMode [nzShowPagination]="false" nzSize="small" data-testid="screening-table">
@@ -418,6 +437,11 @@ export class CompliancePanel {
   protected readonly data = this.loaded.data;
 
   protected readonly wallets = computed(() => (this.data()?.checks ?? []).filter((c) => c.automatic && c.connectionId !== null));
+  /** How many checks "Remove checks" would take: all but the connected wallets' own. When the list is cut short, the count of all checks says. */
+  protected readonly askedFor = computed(() => {
+    const d = this.data();
+    return d ? d.counts.checks - this.wallets().length : 0;
+  });
   protected readonly rows = computed(() => {
     const shown = this.shown();
     return (this.data()?.checks ?? []).filter((c) => shown === 'All' || (shown === 'Flagged' && c.state === 'Flagged') || (shown === 'Waiting' && this.waits(c)) || (shown === 'CouldNotScreen' && c.state === 'CouldNotScreen'));
@@ -480,6 +504,15 @@ export class CompliancePanel {
         this.refused.set(e.error?.message ?? 'The check could not be run. Try again.');
       },
     });
+  }
+
+  /** Removes what people checked by hand, for a fund that should start clean. What was typed and the last answer go with it. */
+  protected removeAskedFor(): void {
+    this.expanded.set(null);
+    this.latest.set(null);
+    this.refused.set(null);
+    this.shown.set('All');
+    this.act(this.api.removeAskedFor(this.fundId()), true);
   }
 
   /** Runs one action on a check and reloads the list, so counts and tags follow. */

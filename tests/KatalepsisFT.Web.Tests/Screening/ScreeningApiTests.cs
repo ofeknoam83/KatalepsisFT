@@ -916,6 +916,55 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
     }
 
     [Fact]
+    public async Task RemovingChecks_TakesWhatPeopleAskedForAndItsAlerts_KeepsTheWalletsAndTheOtherFunds_AndIsAudited()
+    {
+        (int fundId, int managerId) = await NewFundAsync();
+        (int otherFund, _) = await NewFundAsync();
+        ScreeningCheckDto elsewhere = await CheckAsync(otherFund, Lazarus);
+        ScreeningCheckDto escalated = await CheckAsync(fundId, Lazarus);
+        await ActAsync(escalated.Id, "escalate", new { note = "Rehearsal." });
+        await CheckAsync(fundId, Lazarus);
+        await CheckAsync(fundId, Clean);
+        ConnectionDto wallet = await AddWalletAsync(managerId, Clean);
+        int alertsBefore = (await ScreeningAlertsAsync(fundId)).Count;
+        HttpClient viewer = await SignInAsync(Roles.Viewer);
+
+        HttpResponseMessage asViewer = await viewer.DeleteAsync($"/api/funds/{fundId}/screenings");
+        HttpResponseMessage removed = await _admin.DeleteAsync($"/api/funds/{fundId}/screenings");
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+        AuditEntryDto entry = (await Get<AuditListDto>($"/api/audit?fundId={fundId}")).Entries.Single(e => e.Action == "Screening checks removed");
+        using IServiceScope scope = _app!.Services.CreateScope();
+        int alertsLeft = await scope.ServiceProvider.GetRequiredService<FtDbContext>().Alerts.CountAsync(a => a.Rule.FundId == fundId && a.Rule.Metric == AlertMetric.FlaggedChecksWaitingForReview);
+
+        alertsBefore.Should().Be(1);
+        asViewer.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        removed.StatusCode.Should().Be(HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+        (await removed.Content.ReadFromJsonAsync<ScreeningRemovedDto>(Json))!.Checks.Should().Be(3);
+        page.Counts.Should().Be(new ScreeningCountsDto(1, 0, 0, 0));
+        page.Checks.Should().ContainSingle().Which.ConnectionId.Should().Be(wallet.Id);
+        alertsLeft.Should().Be(0, "an alert that was raised and closed by a rehearsal is part of what is removed");
+        (await Get<AlertRulesDto>($"/api/funds/{fundId}/alert-rules")).Rules.Should().ContainSingle(r => r.Metric == AlertMetric.FlaggedChecksWaitingForReview, "the fund keeps its rule");
+        entry.Detail.Should().Be("3 checks asked for by people, and the alerts they raised");
+        (await Get<ScreeningPageDto>($"/api/funds/{otherFund}/screenings")).Checks.Should().ContainSingle().Which.Id.Should().Be(elsewhere.Id);
+        (await ScreeningAlertsAsync(otherFund)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RemovingChecks_LeavesAFlaggedWalletWaitingForReview_WithItsAlert()
+    {
+        (int fundId, int managerId) = await NewFundAsync();
+        await CheckAsync(fundId, Lazarus);
+        await AddWalletAsync(managerId, Lazarus);
+
+        HttpResponseMessage removed = await _admin.DeleteAsync($"/api/funds/{fundId}/screenings");
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+
+        (await removed.Content.ReadFromJsonAsync<ScreeningRemovedDto>(Json))!.Checks.Should().Be(1);
+        page.Checks.Should().ContainSingle().Which.Review.Should().Be(ReviewState.Open);
+        (await ScreeningAlertsAsync(fundId)).Should().ContainSingle().Which.Value.Should().Be(1m);
+    }
+
+    [Fact]
     public async Task TheRuleForFlaggedChecks_CountsWholeChecksForAFundOnly()
     {
         (int fundId, _) = await NewFundAsync();

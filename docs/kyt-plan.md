@@ -149,7 +149,7 @@ Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point, whenever
 - A flagged check escalated on screen: the alert closed, and the audit trail shows who escalated it.
 - The defi worker reloaded the list and checked both wallets again.
 
-"Could not screen" was exercised in tests only (66 of them, on recorded answers), since the sources were up.
+"Could not screen" was exercised in tests only (68 of them, on recorded answers), since the sources were up.
 Nothing has run on Render yet.
 
 **Where the build differs from the plan below.**
@@ -193,6 +193,12 @@ Nothing has run on Render yet.
 - Two people deciding one review at the same moment: one decision is recorded, the other person is told.
 - A wallet has one automatic check and a fund one default rule, also when two processes act at the same moment.
 - The page always carries every connected wallet, however many flagged checks wait.
+
+**Added after the merge, at the owner's request (9 December 2026).** An Admin can remove the checks people ran by
+hand on a fund, with their history and the alerts they raised, from "Remove checks" on the Compliance tab. It is
+for clearing a rehearsal before a demo. The checks of connected wallets stay; a wallet that waits for review keeps
+its alert; the fund's rules stay; the removal is written to the audit trail with who and how many. The audit
+entries of the removed checks themselves are kept.
 
 **Limits of the sanctions-list provider.**
 
@@ -307,8 +313,7 @@ step 13. Nothing in it is invented: every answer on screen comes from a real sou
 
 **Before the meeting**, added to the guide's checklist: run both checks once and confirm they answer; keep the
 address and the hash in a note ready to paste. Both were listed on 8 December 2026; a list can change, so they are
-checked again on the day. Checks made while rehearsing stay on the tab, so rehearse on another fund or leave them
-as history.
+checked again on the day. Checks made while rehearsing stay on the tab until an Admin presses "Remove checks" there.
 
 ## 7. Not verified
 

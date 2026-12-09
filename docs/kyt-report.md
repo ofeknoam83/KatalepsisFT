@@ -25,6 +25,7 @@ Written 8 December 2026 for branch `claude/blissful-gauss-a2hixt`. The plan this
 | Review a flagged check: assign, comment, clear with a reason, escalate | Fund → Compliance, open the row | Admin |
 | See the alert a flag raised, and that it closed on the decision | Alerts | Everyone |
 | See who ran which check and who decided what | Audit trail | Admin |
+| Remove the checks people ran by hand, and the alerts they raised, so a fund starts clean | Fund → Compliance, "Remove checks" above the list | Admin |
 
 An answer is one of three:
 
@@ -38,7 +39,7 @@ Input that is neither an address nor a hash, or a hash no chain knows, is refuse
 
 ## 2. How it was checked
 
-Tests: 599 pass in the whole solution, 66 of them new for screening, on recorded answers from each source
+Tests: 601 pass in the whole solution, 68 of them new for screening, on recorded answers from each source
 (`tests/KatalepsisFT.Venues.Tests/ScreeningSourceTests.cs`, `tests/KatalepsisFT.Web.Tests/Screening/ScreeningApiTests.cs`).
 
 Against the real sources, from the application running in the build environment on 8 December 2026:
@@ -91,8 +92,10 @@ Sign in as an Admin.
 1. Merge and let the release finish (section 5).
 2. On Render, run steps 16 and 17 once. The first check loads OFAC's list and takes a few seconds longer.
    Both inputs were listed on 8 December 2026; a list can change.
-3. Those rehearsal checks stay on the tab, each with an open review and an alert. Either rehearse on another
-   fund, or clear or escalate them so the demo fund starts with no open alert.
+3. Those rehearsal checks stay on the tab, each with an open review and an alert. Press **Remove checks** above
+   the list of checks and confirm: the checks made by hand go, with their history and the alerts they raised.
+   The checks of connected wallets stay, and so does the audit trail, which gains one line saying who removed
+   how many.
 4. Connect the demo wallet in step 14 as the guide says; nothing more is needed for step 15.
 5. Keep the address and the hash in a note ready to paste.
 

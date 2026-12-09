@@ -96,6 +96,22 @@ public sealed class ScreeningController(ScreeningService screening, UserManager<
     public async Task<IActionResult> EscalateAsync(long id, NoteRequest request, CancellationToken cancellationToken) =>
         await InvalidAsync(noteValidator, request, cancellationToken) ?? Result(await screening.EscalateAsync(id, await ActorAsync(), request.Note, cancellationToken));
 
+    /// <summary>Removes the checks people asked for on this fund and the alerts they raised. The checks of connected wallets stay.</summary>
+    [Authorize(Roles = Roles.Admin)]
+    [Audit("Screening checks removed", Fund = "fundId")]
+    [HttpDelete("funds/{fundId:int}/screenings")]
+    public async Task<IActionResult> RemoveAsync(int fundId, CancellationToken cancellationToken)
+    {
+        AlertChange<ScreeningRemovedDto> change = await screening.RemoveAskedForAsync(fundId, cancellationToken);
+        if (change.Value is { } removed)
+        {
+            HttpContext.Items[AuditFilter.DetailItem] = $"{removed.Checks} {(removed.Checks == 1 ? "check" : "checks")} asked for by people, and the alerts they raised";
+            return Ok(removed);
+        }
+
+        return change.Error is null ? NotFound() : Conflict(new ErrorResponse(change.Error));
+    }
+
     private IActionResult Result(AlertChange<ScreeningCheckDto> change)
     {
         if (change.Value is not null)
