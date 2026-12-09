@@ -36,6 +36,17 @@ public sealed record DirectIndexDto(
 
 public sealed record DirectIndexInput(List<string>? ExcludedAssets, Dictionary<string, decimal>? MaxWeights);
 
+/// <summary>How saving a client's index rules ended: stored, no such account, refused as things stand (with why), or not valid (with why).</summary>
+public sealed record DirectIndexSaveResult(bool Saved, bool NotFound, bool Conflict, string? Problem)
+{
+    public static readonly DirectIndexSaveResult Done = new(true, false, false, null);
+    public static readonly DirectIndexSaveResult Missing = new(false, true, false, null);
+
+    public static DirectIndexSaveResult Refused(string why) => new(false, false, true, why);
+
+    public static DirectIndexSaveResult Invalid(string why) => new(false, false, false, why);
+}
+
 /// <summary>
 /// Shows a client's own index next to the index it comes from, for the rules stored on the account or for rules
 /// being tried out, and stores new rules. Both sides are worked out by the same engine, on the same prices.
@@ -121,33 +132,57 @@ public sealed class DirectIndexService(RiaDbContext db, AccountData data, Accoun
         );
     }
 
-    /// <summary>Stores the rules on the account, writes the audit line and values the account against its new index. Returns why not, or null.</summary>
-    public async Task<string?> SaveAsync(int accountId, DirectIndexInput input, int userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores the rules on the account, writes the audit line and values the account against its new index.
+    /// Proposals made under the old rules are dealt with as <see cref="RulesChange"/> says. An approval that lands
+    /// while this runs wins, and nothing is changed.
+    /// </summary>
+    public async Task<DirectIndexSaveResult> SaveAsync(int accountId, DirectIndexInput input, int userId, CancellationToken cancellationToken)
     {
         if (Validate(input) is { } problem)
         {
-            return problem;
+            return DirectIndexSaveResult.Invalid(problem);
         }
 
         RiaAccount? account = await db.Accounts.FirstOrDefaultAsync(a => a.Id == accountId, cancellationToken);
         if (account is null)
         {
-            return "The account does not exist.";
+            return DirectIndexSaveResult.Missing;
         }
 
         if (account.Stage == RiaAccountStage.Closed)
         {
-            return "The account is closed.";
+            return DirectIndexSaveResult.Refused("The account is closed.");
         }
 
         RiaAccountRestrictions rules = Normalise(input);
-        rules.ChangedAt = DateTime.UtcNow;
         RiaAccountRestrictions before = RiaJson.Deserialize<RiaAccountRestrictions>(account.RestrictionsJson);
-        account.RestrictionsJson = RiaJson.Serialize(rules);
-        RiaAudit.Add(db, "DirectIndexRulesChanged", AuditTypes.Account, account.Id, userId, new { before, after = rules });
-        await db.SaveChangesAsync(cancellationToken);
-        db.ChangeTracker.Clear();
+        if (RulesChange.Same(before, rules))
+        {
+            return DirectIndexSaveResult.Done;
+        }
 
+        (string? blocker, List<int> cancelled) = await RulesChange.PrepareAsync(db, accountId, userId, cancellationToken);
+        if (blocker is not null)
+        {
+            return DirectIndexSaveResult.Refused(blocker);
+        }
+
+        rules.ChangedAt = DateTime.UtcNow;
+        account.RestrictionsJson = RiaJson.Serialize(rules);
+        RiaAudit.Add(db, "DirectIndexRulesChanged", AuditTypes.Account, account.Id, userId, new { before, after = rules, cancelledProposals = cancelled });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A proposal was approved, edited or picked up while this ran. Nothing was written.
+            db.ChangeTracker.Clear();
+            return DirectIndexSaveResult.Refused(RiaConcurrency.ProposalChanged);
+        }
+
+        db.ChangeTracker.Clear();
         try
         {
             await valuation.ValueAccountAsync(accountId, cancellationToken);
@@ -157,7 +192,7 @@ public sealed class DirectIndexService(RiaDbContext db, AccountData data, Accoun
             // The rules are stored; the next valuation shows the drift they cause.
         }
 
-        return null;
+        return DirectIndexSaveResult.Done;
     }
 
     public static string? Validate(DirectIndexInput input)

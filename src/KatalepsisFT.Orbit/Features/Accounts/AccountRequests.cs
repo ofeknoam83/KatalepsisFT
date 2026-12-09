@@ -149,26 +149,53 @@ internal sealed partial class SaveAccountCommandHandler(RiaDbContext db, RiaRead
         account.Custodian = string.IsNullOrWhiteSpace(input.Custodian) ? null : input.Custodian.Trim();
         account.DerivativesAllowed = input.DerivativesAllowed;
         account.OptionsAllowed = input.OptionsAllowed;
-        account.RestrictionsJson = RiaJson.Serialize(Normalize(input.Restrictions ?? new RiaAccountRestrictions()));
+        // Changed from Katalepsis, which stores new restrictions and leaves the account's proposals as they were:
+        // here a change of them is treated as on the direct-index card (see DirectIndexing/RulesChange.cs).
+        RiaAccountRestrictions restrictions = Normalize(input.Restrictions ?? new RiaAccountRestrictions());
+        RiaAccountRestrictions stored = RiaReadModel.SafeDeserialize<RiaAccountRestrictions>(account.RestrictionsJson);
+        if (!creating && !DirectIndexing.RulesChange.Same(stored, restrictions))
+        {
+            (string? blocker, List<int> _) = await DirectIndexing.RulesChange.PrepareAsync(db, account.Id, user.UserId, ct);
+            if (blocker is not null)
+            {
+                return new ConflictEvent(blocker);
+            }
+
+            restrictions.ChangedAt = now;
+        }
+        else
+        {
+            restrictions.ChangedAt = stored.ChangedAt;
+        }
+
+        account.RestrictionsJson = RiaJson.Serialize(restrictions);
         account.CashAsset = cashAsset;
         account.MaxOrderUsd = input.MaxOrderUsd;
         account.MaxDailyNotionalUsd = input.MaxDailyNotionalUsd;
 
         decimal paperCash = creating ? input.InitialPaperCashUsd ?? 0m : 0m;
-        await db.InTransactionAsync(
-            async () =>
-            {
-                await db.SaveChangesAsync(ct);
-                if (paperCash > 0)
+        try
+        {
+            await db.InTransactionAsync(
+                async () =>
                 {
-                    FundPaperAccount(account, paperCash, now);
-                }
+                    await db.SaveChangesAsync(ct);
+                    if (paperCash > 0)
+                    {
+                        FundPaperAccount(account, paperCash, now);
+                    }
 
-                RiaAudit.Add(db, creating ? "AccountCreated" : "AccountUpdated", AuditTypes.Account, account.Id, user.UserId, input);
-                await db.SaveChangesAsync(ct);
-            },
-            ct
-        );
+                    RiaAudit.Add(db, creating ? "AccountCreated" : "AccountUpdated", AuditTypes.Account, account.Id, user.UserId, input);
+                    await db.SaveChangesAsync(ct);
+                },
+                ct
+            );
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Added here: a proposal this change would have cancelled was approved or picked up meanwhile.
+            return new ConflictEvent(RiaConcurrency.ProposalChanged);
+        }
 
         return new ContentEvent<AccountDetail>((await read.AccountDetailAsync(account.Id, ct))!);
     }

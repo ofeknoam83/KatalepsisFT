@@ -174,7 +174,7 @@ public class DirectIndexRebuildTests : IDisposable
         DateTime before = DateTime.UtcNow;
         await using (RiaDbContext db = _fixture.NewDb())
         {
-            (await Service(db, valuation).SaveAsync(id, new DirectIndexInput([" xrp "], new Dictionary<string, decimal> { ["btc"] = 0.3m }), 4, default)).ShouldBeNull();
+            (await Service(db, valuation).SaveAsync(id, new DirectIndexInput([" xrp "], new Dictionary<string, decimal> { ["btc"] = 0.3m }), 4, default)).ShouldBe(DirectIndexSaveResult.Done);
         }
 
         await using RiaDbContext check = _fixture.NewDb();

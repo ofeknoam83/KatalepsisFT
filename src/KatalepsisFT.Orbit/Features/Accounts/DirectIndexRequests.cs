@@ -28,9 +28,15 @@ internal sealed class DirectIndexHandlers(DirectIndexService service, IUserAcces
 
     public async Task<IRequestEvent> Handle(SaveDirectIndexCommand request, CancellationToken ct)
     {
-        if (await service.SaveAsync(request.AccountId, request.Input, user.UserId, ct) is { } problem)
+        DirectIndexSaveResult saved = await service.SaveAsync(request.AccountId, request.Input, user.UserId, ct);
+        if (saved.NotFound)
         {
-            return problem.StartsWith("The account does not exist", StringComparison.Ordinal) ? new NotFoundEvent() : new InvalidEvent(problem);
+            return new NotFoundEvent();
+        }
+
+        if (!saved.Saved)
+        {
+            return saved.Conflict ? new ConflictEvent(saved.Problem!) : new InvalidEvent(saved.Problem);
         }
 
         return await ReadAsync(request.AccountId, null, ct);

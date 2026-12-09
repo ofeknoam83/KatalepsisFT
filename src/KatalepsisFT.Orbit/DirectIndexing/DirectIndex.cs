@@ -34,9 +34,10 @@ public static class DirectIndex
         }
 
         ModelDefinition own = RiaJson.Deserialize<ModelDefinition>(RiaJson.Serialize(parent));
+        // Only Exclude changes. A themed index's whitelist (Include) is left whole: an empty whitelist means "any
+        // asset", so taking a client's exclusions out of it would, once all of a theme was excluded, open the index
+        // to the whole market. Exclude is applied after the whitelist, so the excluded assets stay out either way.
         own.Index!.Exclude.AddRange(extra);
-        // An excluded asset must not come back through the theme whitelist either.
-        own.Index.Include.RemoveAll(a => extra.Contains(a, StringComparer.OrdinalIgnoreCase));
         return own;
     }
 

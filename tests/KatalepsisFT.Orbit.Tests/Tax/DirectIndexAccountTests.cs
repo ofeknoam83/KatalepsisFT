@@ -142,4 +142,20 @@ public class DirectIndexAccountTests : IDisposable
         evaluation.Policy.Target.SpotWeights["BTC"].ShouldBe(0.2m, 1e-6m);
         evaluation.Policy.Target.SpotWeights["USDC"].ShouldBe(0.5m, 1e-6m);
     }
+
+    [Fact]
+    public async Task Excluding_every_member_of_a_themed_index_holds_cash_and_never_opens_it_to_btc_or_eth()
+    {
+        int accountId = Seed(
+            Index(count: 3, tweak: r => r.Include.AddRange(["UNI", "AAVE", "LINK"])),
+            new RiaAccountRestrictions { ExcludedAssets = ["UNI", "AAVE", "LINK"] }
+        );
+
+        (AccountModelContext model, AccountEvaluation evaluation) = await EvaluateAsync(accountId);
+
+        model.Definition.Index!.Include.ShouldBe(["UNI", "AAVE", "LINK"]);
+        Dictionary<string, decimal> spot = evaluation.Policy.Target.SpotWeights;
+        spot.Keys.Except(["USDC"]).ShouldBeEmpty();
+        spot.GetValueOrDefault("USDC").ShouldBe(1m, 1e-6m);
+    }
 }

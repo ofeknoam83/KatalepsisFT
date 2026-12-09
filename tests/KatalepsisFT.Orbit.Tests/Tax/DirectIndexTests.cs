@@ -1,6 +1,8 @@
 // Written here, not copied from Katalepsis.
 using KatalepsisFT.Orbit.DirectIndexing;
 using KatalepsisFT.Orbit.Engine;
+using KatalepsisFT.Orbit.Engine.Calculators;
+using KatalepsisFT.Orbit.Tests.Engine;
 using KatalepsisFT.Orbit.Tests.TestSupport;
 using Shouldly;
 
@@ -38,14 +40,30 @@ public class DirectIndexTests
     }
 
     [Fact]
-    public void Personalise_removes_the_exclusions_from_the_include_whitelist()
+    public void Personalise_leaves_the_include_whitelist_exactly_as_the_parents()
     {
+        // Changed from the first version, which removed excluded assets from Include: an empty whitelist means "any asset",
+        // so excluding every member of a themed index would have opened it to the whole market. Only Exclude grows.
         ModelDefinition parent = Index(r => r.Include.AddRange(["BTC", "ETH", "SOL"]));
 
         ModelDefinition own = DirectIndex.Personalise(parent, ["eth"]);
 
-        own.Index!.Include.ShouldBe(["BTC", "SOL"]);
+        own.Index!.Include.ShouldBe(["BTC", "ETH", "SOL"]);
+        own.Index.Exclude.ShouldBe(["ETH"]);
         parent.Index!.Include.ShouldBe(["BTC", "ETH", "SOL"]);
+        parent.Index.Exclude.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Excluding_every_member_of_a_themed_index_leaves_nothing_eligible_not_the_whole_market()
+    {
+        ModelDefinition parent = Index(r => r.Include.AddRange(["UNI", "AAVE", "LINK"]));
+        ModelDefinition own = DirectIndex.Personalise(parent, ["UNI", "AAVE", "LINK"]);
+
+        List<AssetMarketCap> eligible = IndexUniverse.Eligible(own.Index!, EngineTestData.Caps(), "USDC");
+
+        eligible.ShouldBeEmpty();
+        IndexUniverse.Eligible(parent.Index!, EngineTestData.Caps(), "USDC").Select(c => c.Symbol).OrderBy(x => x).ShouldBe(["AAVE", "LINK", "UNI"]);
     }
 
     [Fact]

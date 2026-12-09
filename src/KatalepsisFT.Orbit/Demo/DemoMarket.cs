@@ -110,6 +110,9 @@ internal sealed class DemoMarket
     /// <summary>True when the prices are real ones.</summary>
     public bool IsReal => _real is not null;
 
+    /// <summary>True when this asset's path is a real one (cash always is: it is worth one).</summary>
+    public bool HasRealPrices(string symbol) => CashAssets.Contains(symbol) || (_real is not null && _real.WeeklyPrices.ContainsKey(symbol));
+
     /// <summary>
     /// The assets an index model chooses from. On real data: every asset with real prices, at its real market cap,
     /// in the categories the engine uses. Otherwise the invented list.

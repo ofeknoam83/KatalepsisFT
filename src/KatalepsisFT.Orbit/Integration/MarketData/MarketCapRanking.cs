@@ -149,7 +149,10 @@ public sealed class MarketCapRanking(IHttpClientFactory httpFactory, IMemoryCach
             {
                 bool found = live.TryGetValue(s.Symbol, out (decimal Price, decimal VolumeUsd) now) && now.Price > 0m;
                 decimal price = found ? now.Price : s.Price;
-                decimal volume = found ? now.VolumeUsd : s.VolumeUsd;
+                // The index rules ask for a traded volume across the market. Binance's own USDT pair is about a tenth
+                // of that for most assets, so alone it would fail assets the rule means to keep. The stored figure is
+                // the market's for the day of the table; today's Binance volume replaces it only when it is larger.
+                decimal volume = found ? Math.Max(now.VolumeUsd, s.VolumeUsd) : s.VolumeUsd;
                 return (s.Symbol, Cap: s.Supply * price, Volume: volume);
             })
             .OrderByDescending(c => c.Cap)
@@ -187,7 +190,11 @@ public sealed class MarketCapRanking(IHttpClientFactory httpFactory, IMemoryCach
         return result;
     }
 
-    /// <summary>Symbol, circulating supply, and the price and 24-hour volume of the same day (used only when no live price is read).</summary>
+    /// <summary>
+    /// Symbol, circulating supply, and the price and market-wide 24-hour volume of the same day. The price is used only
+    /// when no live price is read; the volume is the floor of the liquidity figure (see <see cref="Rank"/>).
+    /// An asset that is not here cannot enter an index: the table holds the 148 largest of its day.
+    /// </summary>
     private static readonly (string Symbol, decimal Supply, decimal Price, decimal VolumeUsd)[] Supplies =
     [
         ("BTC", 20123006m, 49674m, 37964024698m),

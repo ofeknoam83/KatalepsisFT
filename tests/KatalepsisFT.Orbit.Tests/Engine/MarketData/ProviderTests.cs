@@ -114,7 +114,8 @@ public class LiveMarketSnapshotProviderTests
         snapshot.MarketCaps.Select(c => c.Symbol).ShouldNotContain("HYPE");
         snapshot.MarketCaps.Single(c => c.Symbol == "USDT").Categories.ShouldContain("stablecoin");
         snapshot.MarketCaps.Single(c => c.Symbol == "DOGE").Categories.ShouldContain("meme");
-        snapshot.MarketCaps.Single(c => c.Symbol == "BTC").AverageDailyVolumeUsd.ShouldBe(900_000_000m);
+        // Changed since the port: the volume is the larger of the stored market-wide figure and Binance's own (here 900M), see MarketCapRanking.Rank.
+        snapshot.MarketCaps.Single(c => c.Symbol == "BTC").AverageDailyVolumeUsd.ShouldBe(37_964_024_698m);
         snapshot.MarketCaps.Select(c => c.Symbol).First().ShouldBe("BTC");
         snapshot.Prices.Keys.ShouldBe(["BTC", "ETH", "XRP", "SOL", "USDC"], ignoreOrder: true);
         fixture.Handler.Requests.ShouldNotContain(u => u.ToString().Contains("DOGEUSDT"));
@@ -287,7 +288,7 @@ public class MarketCapRankingTests
         var live = new Dictionary<string, (decimal Price, decimal VolumeUsd)>
         {
             ["BTC"] = (100_000m, 5m),
-            ["ETH"] = (4_000m, 4m),
+            ["ETH"] = (4_000m, 99_000_000_000m),
             ["DOGE"] = (0.2m, 3m),
         };
 
@@ -299,7 +300,9 @@ public class MarketCapRankingTests
         ranking.Select(c => c.Rank).ShouldBe(Enumerable.Range(1, ranking.Count));
         AssetMarketCap btc = ranking.Single(c => c.Symbol == "BTC");
         btc.MarketCapUsd.ShouldBe(20_123_006m * 100_000m);
-        btc.AverageDailyVolumeUsd.ShouldBe(5m);
+        // the volume is the larger of the stored market-wide figure and the live one
+        btc.AverageDailyVolumeUsd.ShouldBe(37_964_024_698m); // stored, larger than the live 5
+        ranking.Single(c => c.Symbol == "ETH").AverageDailyVolumeUsd.ShouldBe(99_000_000_000m); // live, larger than the stored 13.2bn
         ranking.Single(c => c.Symbol == "DOGE").Categories.ShouldContain("meme");
     }
 

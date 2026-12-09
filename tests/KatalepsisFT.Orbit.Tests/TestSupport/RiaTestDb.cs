@@ -25,6 +25,9 @@ public sealed class RiaTestDb : IDisposable
         Db.Database.EnsureCreated();
     }
 
+    /// <summary>Added for the tax tests: contexts of another type on the same in-memory database.</summary>
+    public SqliteConnection Connection => _connection;
+
     /// <summary>The context handed to the code under test.</summary>
     public RiaDbContext Db { get; }
 

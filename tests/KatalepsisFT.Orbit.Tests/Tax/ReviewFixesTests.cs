@@ -1,6 +1,7 @@
 // Written here, not copied from Katalepsis.
 using KatalepsisFT.Orbit.Demo;
 using KatalepsisFT.Orbit.Domain;
+using KatalepsisFT.Orbit.Engine;
 using KatalepsisFT.Orbit.Engine.Catalogue;
 using KatalepsisFT.Orbit.Features.Accounts;
 using KatalepsisFT.Orbit.Features.Common;
@@ -112,5 +113,73 @@ public class DemoSeedWithoutRealPricesTests : IDisposable
 
         second.ShouldBe(first);
         _http.Requests.ShouldBeEmpty();
+    }
+
+    // ------------------------------------------------------------ real data that lacks a required asset
+
+    /// <summary>Spot klines for every symbol but <paramref name="missing"/>, which Binance answers as unlisted.</summary>
+    private void ServeKlines(params string[] missing)
+    {
+        _http.On(
+            u => u.AbsolutePath == "/api/v3/klines",
+            u =>
+            {
+                Dictionary<string, string> q = BinanceFake.Query(u);
+                string asset = q["symbol"][..^4];
+                if (missing.Contains(asset, StringComparer.OrdinalIgnoreCase))
+                {
+                    return FakeHttpMessageHandler.Json(Payloads.InvalidSymbol, System.Net.HttpStatusCode.BadRequest);
+                }
+
+                int limit = int.Parse(q["limit"], System.Globalization.CultureInfo.InvariantCulture);
+                decimal price = asset == "BTC" ? 50_000m : asset == "ETH" ? 2_500m : 10m + asset.Length;
+                var closes = Enumerable.Range(0, limit).Select(i => price * (1m + 0.0005m * (i % 7))).ToList();
+                return FakeHttpMessageHandler.Json(Payloads.Klines(AsOf.Date.AddDays(-(limit - 1)), closes));
+            }
+        );
+    }
+
+    private static HashSet<string> RequiredByDefinition()
+    {
+        var catalogue = new ModelCatalogue();
+        ModelDefinition? Resolve(string code) => catalogue.GetModels().FirstOrDefault(m => string.Equals(m.Code, code, StringComparison.OrdinalIgnoreCase))?.Definition;
+        return DemoData
+            .Firms.SelectMany(f => f.Accounts)
+            .Where(a => a.ModelCode is not null && Resolve(a.ModelCode) is not null)
+            .SelectMany(a => DefinitionRequirements.For(Resolve(a.ModelCode!)!, Resolve).SpotAssets)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Real_data_without_an_asset_a_portfolio_holds_by_definition_throws_naming_it_and_seeds_nothing()
+    {
+        RequiredByDefinition().ShouldContain("SOL");
+        ServeKlines("SOL"); // BTC and ETH are present
+
+        DemoDataUnavailableException error = await Should.ThrowAsync<DemoDataUnavailableException>(() => Seeder(_t.Db, withSource: true).SeedAsync(AsOf, 1, default));
+
+        error.Message.ShouldContain("SOL");
+        await using RiaDbContext db = _t.NewContext();
+        (await db.Firms.CountAsync()).ShouldBe(0);
+        (await db.Accounts.CountAsync()).ShouldBe(0);
+        (await db.PositionSnapshots.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Real_data_that_only_lacks_an_asset_an_index_might_pick_still_seeds()
+    {
+        HashSet<string> required = RequiredByDefinition();
+        string optional = MarketCapRanking
+            .Rank(new Dictionary<string, (decimal, decimal)>())
+            .Where(c => !c.Categories.Contains("stablecoin") && !c.Categories.Contains("wrapped"))
+            .Take(45)
+            .Select(c => c.Symbol)
+            .First(s => !required.Contains(s) && s is not ("BTC" or "ETH"));
+        ServeKlines(optional);
+
+        DemoResultDto result = await Seeder(_t.Db, withSource: true).SeedAsync(AsOf, 1, default);
+
+        result.Firms.ShouldBeGreaterThan(0);
+        result.Accounts.ShouldBeGreaterThan(0);
     }
 }

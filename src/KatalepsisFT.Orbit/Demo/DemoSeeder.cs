@@ -53,6 +53,26 @@ public sealed class DemoSeeder(
             throw new DemoDataUnavailableException("Real prices could not be read, so the example data was not loaded. Try again in a few minutes.");
         }
 
+        if (anythingToSeed && market.IsReal)
+        {
+            // An asset that an index might pick can be left out when its prices cannot be read. An asset a portfolio
+            // holds by its definition (a fixed weight, a rule's universe, a hedge) cannot: the market would give it an
+            // invented path, the holding would be sized at an invented price, and its first real valuation would
+            // move the account's value for no reason. So all of those must be real, or nothing is seeded.
+            List<string> missing = DemoData
+                .Firms.SelectMany(f => f.Accounts)
+                .Where(a => a.ModelCode is not null && models.ContainsKey(a.ModelCode))
+                .SelectMany(a => DefinitionRequirements.For(models[a.ModelCode!].Definition, code => models.TryGetValue(code, out ModelInfo? known) ? known.Definition : null).SpotAssets)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(asset => !market.HasRealPrices(asset))
+                .OrderBy(asset => asset, StringComparer.Ordinal)
+                .ToList();
+            if (missing.Count > 0)
+            {
+                throw new DemoDataUnavailableException($"Real prices for {string.Join(", ", missing)} could not be read, so the example data was not loaded. Try again in a few minutes.");
+            }
+        }
+
         var seeded = new List<string>();
         await db.InTransactionAsync(
             async () =>
