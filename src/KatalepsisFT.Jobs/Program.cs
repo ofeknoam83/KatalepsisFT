@@ -147,9 +147,10 @@ static async Task RunOrbitAsync(IServiceProvider services, IConfiguration config
         KatalepsisFT.Orbit.Features.Common.DemoResultDto seeded = await services.GetRequiredService<KatalepsisFT.Orbit.Demo.DemoSeeder>().SeedAsync(DateTime.UtcNow.Date, 0, CancellationToken.None);
         Console.WriteLine($"Orbit: example data holds {seeded.Firms} firm(s), {seeded.Accounts} account(s) and {seeded.Models} model(s).");
     }
-    catch (Exception e) when (e is Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException)
+    catch (Exception e) when (e is not (OutOfMemoryException or StackOverflowException or OperationCanceledException))
     {
-        Console.WriteLine($"Orbit: not brought up to date: {e.Message}");
+        // Whatever it was. Orbit is one part of the system and a release of the rest must not wait for it.
+        Console.WriteLine($"Orbit: not brought up to date: {e.GetType().Name}: {e.Message}");
     }
 }
 

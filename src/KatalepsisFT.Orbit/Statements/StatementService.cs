@@ -74,15 +74,20 @@ public sealed class StatementService(RiaDbContext db, TaxService tax, BinancePub
             return null;
         }
 
-        List<RiaPositionSnapshot> history = await db.PositionSnapshots.AsNoTracking().Where(s => s.AccountId == accountId).OrderBy(s => s.AsOf).ToListAsync(cancellationToken);
+        // Values only, and one a day (the last): an account valued every hour for a year would otherwise be thousands of points.
+        List<Point> history = (await db.PositionSnapshots.AsNoTracking().Where(s => s.AccountId == accountId).OrderBy(s => s.AsOf).Select(s => new { s.AsOf, s.NavUsd }).ToListAsync(cancellationToken))
+            .GroupBy(s => s.AsOf.Date)
+            .Select(g => new Point(g.Last().AsOf, g.Last().NavUsd))
+            .ToList();
         if (history.Count == 0)
         {
             return null;
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
-        RiaPositionSnapshot latest = history[^1];
-        List<HoldingLine> lines = RiaJson.Deserialize<List<HoldingLine>>(latest.HoldingsJson);
+        Point latest = history[^1];
+        string holdingsJson = await db.PositionSnapshots.AsNoTracking().Where(s => s.AccountId == accountId).OrderByDescending(s => s.AsOf).Select(s => s.HoldingsJson).FirstAsync(cancellationToken);
+        List<HoldingLine> lines = RiaJson.Deserialize<List<HoldingLine>>(holdingsJson);
         string? modelName = await db
             .Subscriptions.AsNoTracking()
             .Where(s => s.AccountId == accountId && s.EndedAt == null)
@@ -258,7 +263,9 @@ public sealed class StatementService(RiaDbContext db, TaxService tax, BinancePub
 
     // ---------------------------------------------------------------- pieces
 
-    private static string Chart(IReadOnlyList<RiaPositionSnapshot> history, IReadOnlyList<decimal?> bitcoin, string name)
+    private sealed record Point(DateTime AsOf, decimal NavUsd);
+
+    private static string Chart(IReadOnlyList<Point> history, IReadOnlyList<decimal?> bitcoin, string name)
     {
         const double Width = 856,
             Height = 220,

@@ -22,7 +22,8 @@ public static class TaxLotLedger
 {
     public static bool IsLongTerm(DateTime acquiredAt, DateTime at) => (at - acquiredAt).TotalDays > TaxDefaults.LongTermDays;
 
-    public static LotView View(RiaTaxLot lot, decimal priceUsd, DateTime now, decimal harvestThresholdUsd)
+    /// <summary>The lot valued at a price. Whether it would be harvested is decided across the asset's lots, by <see cref="MarkHarvestable"/>.</summary>
+    public static LotView View(RiaTaxLot lot, decimal priceUsd, DateTime now)
     {
         decimal cost = lot.RemainingQuantity * lot.CostPerUnitUsd;
         decimal value = lot.RemainingQuantity * priceUsd;
@@ -40,8 +41,25 @@ public static class TaxLotLedger
             cost <= 0m ? 0m : Math.Round(gain / cost, 6),
             IsLongTerm(lot.AcquiredAt, now),
             Math.Max(0, (int)(now - lot.AcquiredAt).TotalDays),
-            priceUsd > 0m && gain <= -Math.Abs(harvestThresholdUsd)
+            false
         );
+    }
+
+    /// <summary>
+    /// Which lots a harvest would sell. A lot counts when it is at a loss and the losses of its asset add up to at
+    /// least the threshold: the threshold says when an asset is worth the trades, and once it is, every lot of it
+    /// that is under water goes. The tax page and the harvest both ask here, so they cannot disagree.
+    /// </summary>
+    public static List<LotView> MarkHarvestable(IEnumerable<LotView> lots, decimal harvestThresholdUsd)
+    {
+        List<LotView> all = lots.ToList();
+        HashSet<string> worthIt = all
+            .Where(l => l.PriceUsd > 0m && l.GainUsd < 0m)
+            .GroupBy(l => l.Asset, StringComparer.OrdinalIgnoreCase)
+            .Where(g => -g.Sum(l => l.GainUsd) >= Math.Abs(harvestThresholdUsd) && -g.Sum(l => l.GainUsd) > 0m)
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return all.Select(l => l with { Harvestable = l.PriceUsd > 0m && l.GainUsd < 0m && worthIt.Contains(l.Asset) }).ToList();
     }
 
     /// <summary>

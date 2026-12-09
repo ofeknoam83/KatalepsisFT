@@ -32,9 +32,11 @@ public sealed class DemoSettlement(
             .Firms.Where(f => firmNames.Contains(f.Name))
             .SelectMany(f => f.Accounts)
             .ToDictionary(a => a.Name, a => a.Drift, StringComparer.Ordinal);
+        // Only accounts that have never been valued: one that has been is already settled, and may have traded since.
         List<int> accountIds = await db
             .Accounts.AsNoTracking()
             .Where(a => a.IsDemo && firmNames.Contains(a.Firm!.Name) && a.Subscriptions.Any(s => s.EndedAt == null))
+            .Where(a => !db.PositionSnapshots.Any(s => s.AccountId == a.Id && s.Source != DemoSeeder.SnapshotSource))
             .OrderBy(a => a.Id)
             .Select(a => a.Id)
             .ToListAsync(cancellationToken);
@@ -54,7 +56,7 @@ public sealed class DemoSettlement(
             {
                 throw;
             }
-            catch (Exception e) when (e is MarketDataUnavailableException or InvalidOperationException or DbUpdateException)
+            catch (Exception e) when (e is MarketDataUnavailableException or InvalidOperationException or DbUpdateException or ArgumentException or System.Text.Json.JsonException or FormatException)
             {
                 logger.LogWarning("Orbit example data: account {AccountId} is left as seeded ({Reason}).", accountId, e.Message);
             }
@@ -74,9 +76,16 @@ public sealed class DemoSettlement(
         List<int> stale = await db.Proposals.Where(p => settledIds.Contains(p.AccountId) && p.Status == ProposalStatus.PendingApproval).Select(p => p.Id).ToListAsync(cancellationToken);
         if (stale.Count > 0)
         {
-            await db.ProposalOrders.Where(o => stale.Contains(o.ProposalId)).ExecuteDeleteAsync(cancellationToken);
-            await db.Approvals.Where(a => a.Subject == ApprovalSubject.Proposal && stale.Contains(a.SubjectId)).ExecuteDeleteAsync(cancellationToken);
-            await db.Proposals.Where(p => stale.Contains(p.Id)).ExecuteDeleteAsync(cancellationToken);
+            await Features.Common.RiaDbExtensions.InTransactionAsync(
+                db,
+                async () =>
+                {
+                    await db.ProposalOrders.Where(o => stale.Contains(o.ProposalId)).ExecuteDeleteAsync(cancellationToken);
+                    await db.Approvals.Where(a => a.Subject == ApprovalSubject.Proposal && stale.Contains(a.SubjectId)).ExecuteDeleteAsync(cancellationToken);
+                    await db.Proposals.Where(p => stale.Contains(p.Id)).ExecuteDeleteAsync(cancellationToken);
+                },
+                cancellationToken
+            );
         }
 
         foreach ((int accountId, DemoDrift _) in settled.Where(s => s.Drift == DemoDrift.OutOfBand))
@@ -188,7 +197,7 @@ public sealed class DemoSettlement(
                 {
                     series = await binance.GetRecentDailyAsync(holding.Symbol, 550, cancellationToken);
                 }
-                catch (Integration.MarketData.MarketDataUnavailableException)
+                catch (Exception e) when (e is Integration.MarketData.MarketDataUnavailableException or System.Text.Json.JsonException or FormatException or IndexOutOfRangeException)
                 {
                     series = null;
                 }

@@ -102,15 +102,22 @@ public sealed class HarvestService(
         RiaTaxProfile profile = await tax.ProfileAsync(accountId, track: false, cancellationToken);
         RiaPlatformOptions settings = options.Value;
         DateTime now = time.GetUtcNow().UtcDateTime;
-        decimal maxOrderUsd = ExecutionCaps.MaxOrderUsd(account, account.Mode, settings) ?? decimal.MaxValue;
-        HashSet<string>? wanted = onlyAssets is { Count: > 0 } ? new HashSet<string>(onlyAssets.Select(RiaAssets.Normalize), StringComparer.OrdinalIgnoreCase) : null;
+        decimal? maxOrderUsd = ExecutionCaps.MaxOrderUsd(account, account.Mode, settings);
+        List<string> named = (onlyAssets ?? []).Where(a => !string.IsNullOrWhiteSpace(a)).Select(RiaAssets.Normalize).ToList();
+        HashSet<string>? wanted = named.Count > 0 ? new HashSet<string>(named, StringComparer.OrdinalIgnoreCase) : null;
         HashSet<string> excluded = new(model.Policy.RestrictedAssets.Concat(model.Restrictions.ExcludedAssets).Select(RiaAssets.Normalize), StringComparer.OrdinalIgnoreCase);
         string cash = RiaAssets.Normalize(account.CashAsset);
 
         List<RiaTaxLot> open = await db.TaxLots.AsNoTracking().Where(l => l.AccountId == accountId && l.RemainingQuantity > 0m).ToListAsync(cancellationToken);
+        Dictionary<int, RiaTaxLot> byId = open.ToDictionary(l => l.Id);
+        // The same rule the tax page uses for "available to harvest", at the prices of this moment.
+        List<LotView> harvestable = TaxLotLedger
+            .MarkHarvestable(open.Select(l => TaxLotLedger.View(l, evaluation.Valuation.Prices.GetValueOrDefault(l.Asset), now)), profile.HarvestThresholdUsd)
+            .Where(l => l.Harvestable)
+            .ToList();
         var plan = new HarvestPlan();
         var sells = new List<(string Asset, decimal Quantity, decimal Price)>();
-        foreach (IGrouping<string, RiaTaxLot> group in open.GroupBy(l => l.Asset, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.Ordinal))
+        foreach (IGrouping<string, LotView> group in harvestable.GroupBy(l => l.Asset, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             string asset = group.Key;
             if (string.Equals(asset, cash, StringComparison.OrdinalIgnoreCase) || (wanted is not null && !wanted.Contains(asset)))
@@ -118,30 +125,26 @@ public sealed class HarvestService(
                 continue;
             }
 
-            if (!evaluation.Valuation.Prices.TryGetValue(asset, out decimal price) || price <= 0m)
-            {
-                continue;
-            }
-
+            decimal price = evaluation.Valuation.Prices[asset];
             decimal held = evaluation.Valuation.SpotQuantities.GetValueOrDefault(asset);
             decimal quantity = 0m;
-            // Highest cost first: the order the ledger will close them in when the sale fills.
-            foreach (RiaTaxLot lot in group.OrderByDescending(l => l.CostPerUnitUsd).ThenBy(l => l.AcquiredAt).ThenBy(l => l.Id))
+            // Highest cost first: the order the ledger closes lots in when the sale fills. Every lot of the asset that
+            // costs more than these is under water too, so what is sold is exactly the lots listed here.
+            foreach (LotView view in group.OrderByDescending(l => l.CostPerUnitUsd).ThenBy(l => l.AcquiredAt).ThenBy(l => l.Id))
             {
-                LotView view = TaxLotLedger.View(lot, price, now, profile.HarvestThresholdUsd);
-                if (!view.Harvestable)
+                decimal room = held - quantity;
+                if (maxOrderUsd is decimal cap)
                 {
-                    // A lot further down costs less, so its loss is smaller still: nothing below this one is sold.
-                    break;
+                    room = Math.Min(room, cap / price - quantity);
                 }
 
-                decimal room = Math.Min(held - quantity, maxOrderUsd / price - quantity);
-                decimal take = Math.Min(lot.RemainingQuantity, Math.Max(0m, room));
+                decimal take = Math.Min(view.Quantity, Math.Max(0m, room));
                 if (take * price < 1m)
                 {
                     break;
                 }
 
+                RiaTaxLot lot = byId[view.Id];
                 quantity += take;
                 plan.Lots.Add(new HarvestLotPlan(lot.Id, asset, lot.AcquiredAt, take, lot.CostPerUnitUsd, price, Math.Round(take * (lot.CostPerUnitUsd - price), 2), view.LongTerm));
             }
@@ -154,7 +157,7 @@ public sealed class HarvestService(
 
         if (sells.Count == 0)
         {
-            return Fail($"No lot is at a loss of {profile.HarvestThresholdUsd:0} USD or more, so there is nothing to harvest.");
+            return Fail($"No asset is at a loss of {profile.HarvestThresholdUsd:0} USD or more across its lots, so there is nothing to harvest.");
         }
 
         plan.ExpectedLossUsd = plan.Lots.Sum(l => l.LossUsd);

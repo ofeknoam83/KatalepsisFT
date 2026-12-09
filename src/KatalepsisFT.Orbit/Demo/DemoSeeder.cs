@@ -46,6 +46,13 @@ public sealed class DemoSeeder(
         // Real prices are read only when there is something to seed: a run that finds every firm in place asks nobody anything.
         bool anythingToSeed = DemoData.Firms.Any(spec => !existing.Any(e => string.Equals(e.Name, spec.Name, StringComparison.OrdinalIgnoreCase) || e.CrdNumber == spec.CrdNumber));
         var market = new DemoMarket(DemoData.Weeks, marketSource is null || !anythingToSeed ? null : await marketSource.LoadAsync(dates, ct));
+        if (anythingToSeed && marketSource is not null && !market.IsReal)
+        {
+            // In this system the example accounts are valued and traded at real prices. Seeding them on invented ones
+            // would leave a book that falls apart at its first valuation, so nothing is seeded now; the next run tries again.
+            throw new DemoDataUnavailableException("Real prices could not be read, so the example data was not loaded. Try again in a few minutes.");
+        }
+
         var seeded = new List<string>();
         await db.InTransactionAsync(
             async () =>
@@ -71,16 +78,15 @@ public sealed class DemoSeeder(
             ct
         );
 
-        if (seeded.Count > 0 && market.IsReal && settlement is not null)
-        {
-            await settlement.RunAsync(seeded, ct);
-        }
-
         if (settlement is not null)
         {
-            if (seeded.Count > 0 && market.IsReal && binance is not null)
+            // Each of these steps skips what is already done, so a run that was cut short after the firms were
+            // committed is finished by the next one: accounts never valued are settled, accounts without lots get them.
+            List<string> demoFirms = await db.Firms.AsNoTracking().Where(f => f.IsDemo).Select(f => f.Name).ToListAsync(ct);
+            await settlement.RunAsync(demoFirms, ct);
+            if (binance is not null)
             {
-                await settlement.SeedTaxLotsAsync(seeded, binance, ct);
+                await settlement.SeedTaxLotsAsync(demoFirms, binance, ct);
             }
 
             await settlement.QueueBacktestsAsync(ct);
@@ -756,3 +762,6 @@ public sealed class DemoSeeder(
 
 /// <summary>Demo data cannot be deleted right now: an account has a proposal in flight or an order open on a venue.</summary>
 public sealed class DemoDeletionBlockedException(string message) : Exception(message);
+
+/// <summary>Added here: the example data needs real prices and they could not be read.</summary>
+public sealed class DemoDataUnavailableException(string message) : Exception(message);

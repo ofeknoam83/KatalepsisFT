@@ -168,6 +168,11 @@ public sealed class DirectIndexService(RiaDbContext db, AccountData data, Accoun
             return $"At most {MaxExclusions} assets can be excluded.";
         }
 
+        if (input.MaxWeights is { Count: > MaxExclusions })
+        {
+            return $"At most {MaxExclusions} assets can have a largest weight.";
+        }
+
         if (excluded.Concat(input.MaxWeights?.Keys ?? Enumerable.Empty<string>()).Any(a => string.IsNullOrWhiteSpace(a) || a.Trim().Length > 15 || !a.Trim().All(char.IsLetterOrDigit)))
         {
             return "An asset is named by its ticker: letters and digits, at most 15.";

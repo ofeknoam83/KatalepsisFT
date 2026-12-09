@@ -70,8 +70,18 @@ internal sealed class GetAuditEventsQueryHandler(RiaDbContext db) : IRequestHand
 
 internal sealed class SeedDemoCommandHandler(DemoSeeder seeder, IUserAccessor user) : IRequestHandler<SeedDemoCommand, IRequestEvent>
 {
-    public async Task<IRequestEvent> Handle(SeedDemoCommand request, CancellationToken ct) =>
-        new ContentEvent<DemoResultDto>(await seeder.SeedAsync(DateTime.UtcNow.Date, user.UserId, ct));
+    public async Task<IRequestEvent> Handle(SeedDemoCommand request, CancellationToken ct)
+    {
+        try
+        {
+            return new ContentEvent<DemoResultDto>(await seeder.SeedAsync(DateTime.UtcNow.Date, user.UserId, ct));
+        }
+        catch (DemoDataUnavailableException e)
+        {
+            // Added here: the example data stands on real prices in this system.
+            return new ConflictEvent(e.Message);
+        }
+    }
 }
 
 internal sealed class DeleteDemoCommandHandler(DemoSeeder seeder, IUserAccessor user) : IRequestHandler<DeleteDemoCommand, IRequestEvent>

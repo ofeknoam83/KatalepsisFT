@@ -51,6 +51,11 @@ internal sealed class TaxHandlers(TaxService tax, HarvestService harvest, IUserA
         {
             return new ConflictEvent($"The account could not be valued: {e.Message}");
         }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            // Two requests for the same account at the same moment: the other one won.
+            return new ConflictEvent("This account was being changed at the same moment. Try again.");
+        }
     }
 
     public async Task<IRequestEvent> Handle(GetHarvestOutcomeQuery request, CancellationToken ct) =>

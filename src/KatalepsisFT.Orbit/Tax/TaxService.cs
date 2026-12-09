@@ -58,6 +58,27 @@ public sealed class TaxService(RiaDbContext db, TimeProvider time)
     /// <summary>Turns the account's spot fills since the last run into lots and realised gains. Returns how many fills it took in.</summary>
     public async Task<int> SyncFillsAsync(int accountId, CancellationToken cancellationToken)
     {
+        int taken = 0;
+        await Features.Common.RiaDbExtensions.InTransactionAsync(db, async () => taken = await SyncLockedAsync(accountId, cancellationToken), cancellationToken);
+        return taken;
+    }
+
+    /// <summary>
+    /// The work of <see cref="SyncFillsAsync"/>, inside its transaction. The account's profile row is locked first, so
+    /// the worker (after an execution) and the web service (before a harvest) take turns; and because lots, gains and
+    /// the mark of how far the fills were read commit together, a run that is cut off leaves nothing half done.
+    /// </summary>
+    private async Task<int> SyncLockedAsync(int accountId, CancellationToken cancellationToken)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO orbit_tax_profiles (account_id, short_term_rate, long_term_rate, harvest_threshold_usd, last_fill_id) VALUES ({accountId}, {TaxDefaults.ShortTermRate}, {TaxDefaults.LongTermRate}, {TaxDefaults.HarvestThresholdUsd}, 0) ON CONFLICT (account_id) DO NOTHING",
+                cancellationToken
+            );
+            await db.Database.ExecuteSqlAsync($"SELECT account_id FROM orbit_tax_profiles WHERE account_id = {accountId} FOR UPDATE", cancellationToken);
+        }
+
         RiaTaxProfile profile = await ProfileAsync(accountId, track: true, cancellationToken);
         int from = profile.LastFillId;
         var fills = await db
@@ -98,7 +119,7 @@ public sealed class TaxService(RiaDbContext db, TimeProvider time)
                 };
                 db.TaxLots.Add(lot);
                 lots.Add(lot);
-                // Saved at once so a later sell in the same run can name the lot it closes.
+                // Saved at once (inside the transaction) so a later sell in the same run can name the lot it closes.
                 await db.SaveChangesAsync(cancellationToken);
             }
             else
@@ -126,9 +147,8 @@ public sealed class TaxService(RiaDbContext db, TimeProvider time)
         (Dictionary<string, decimal> prices, DateTime? asOf) = await LatestPricesAsync(accountId, cancellationToken);
         List<RiaTaxLot> open = await db.TaxLots.AsNoTracking().Where(l => l.AccountId == accountId && l.RemainingQuantity > 0m).ToListAsync(cancellationToken);
         bool taxable = IsTaxable(account);
-        List<LotView> lots = open
-            .Select(l => TaxLotLedger.View(l, prices.GetValueOrDefault(l.Asset), now, profile.HarvestThresholdUsd))
-            .Select(l => taxable ? l : l with { Harvestable = false })
+        List<LotView> valued = open.Select(l => TaxLotLedger.View(l, prices.GetValueOrDefault(l.Asset), now)).ToList();
+        List<LotView> lots = (taxable ? TaxLotLedger.MarkHarvestable(valued, profile.HarvestThresholdUsd) : valued)
             .OrderBy(l => l.GainUsd)
             .ThenBy(l => l.Asset, StringComparer.Ordinal)
             .ToList();

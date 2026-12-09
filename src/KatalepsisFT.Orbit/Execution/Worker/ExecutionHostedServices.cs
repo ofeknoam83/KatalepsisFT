@@ -130,7 +130,7 @@ public sealed class RiaExecutorHostedService(
     /// </summary>
     private async Task ValueAfterAsync(int proposalId, ProposalStatus? ended, CancellationToken stoppingToken)
     {
-        if (ended is not (ProposalStatus.Completed or ProposalStatus.PartiallyCompleted or ProposalStatus.Failed))
+        if (ended is not (ProposalStatus.Completed or ProposalStatus.PartiallyCompleted or ProposalStatus.Failed or ProposalStatus.Cancelled or ProposalStatus.Halted))
         {
             return;
         }

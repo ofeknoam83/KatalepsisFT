@@ -10,8 +10,8 @@ internal sealed record DemoMarketData(IReadOnlyDictionary<string, decimal[]> Wee
 /// <summary>
 /// Written here, not copied. Katalepsis seeds its example accounts on invented prices and never values them again.
 /// Here the example accounts are valued and traded like any paper account, so they have to stand on real prices:
-/// this reads them from the same public sources the engine uses. When they cannot be read the seeder falls back to
-/// the invented market, and says so.
+/// this reads them from the same public sources the engine uses. When they cannot be read nothing is seeded, and
+/// the next run tries again.
 /// </summary>
 public sealed class DemoMarketSource(BinancePublicClient binance, MarketCapRanking ranking, ILogger<DemoMarketSource> logger)
 {
@@ -38,7 +38,18 @@ public sealed class DemoMarketSource(BinancePublicClient binance, MarketCapRanki
             var prices = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
             foreach (string symbol in symbols)
             {
-                DailySeries? series = await binance.GetRecentDailyAsync(symbol, days, cancellationToken);
+                DailySeries? series;
+                try
+                {
+                    series = await binance.GetRecentDailyAsync(symbol, days, cancellationToken);
+                }
+                catch (Exception e) when (e is MarketDataUnavailableException or System.Text.Json.JsonException or FormatException or IndexOutOfRangeException)
+                {
+                    // One asset that cannot be read is left out; it does not cost the rest their real prices.
+                    logger.LogWarning("Orbit example data: no real prices for {Symbol} ({Reason}).", symbol, e.Message);
+                    series = null;
+                }
+
                 if (series is null || series.Closes.Count == 0 || series.LatestPrice <= 0m)
                 {
                     continue;
@@ -50,15 +61,15 @@ public sealed class DemoMarketSource(BinancePublicClient binance, MarketCapRanki
             // Without the two assets every model leans on there is no market to speak of.
             if (!prices.ContainsKey("BTC") || !prices.ContainsKey("ETH"))
             {
-                logger.LogWarning("Orbit example data: no real prices for BTC and ETH; the invented market is used.");
+                logger.LogWarning("Orbit example data: no real prices for BTC and ETH.");
                 return null;
             }
 
             return new DemoMarketData(prices, caps.Where(c => prices.ContainsKey(c.Symbol)).ToDictionary(c => c.Symbol, StringComparer.OrdinalIgnoreCase));
         }
-        catch (MarketDataUnavailableException e)
+        catch (Exception e) when (e is MarketDataUnavailableException or System.Text.Json.JsonException or FormatException)
         {
-            logger.LogWarning("Orbit example data: real prices could not be read ({Reason}); the invented market is used.", e.Message);
+            logger.LogWarning("Orbit example data: real prices could not be read ({Reason}).", e.Message);
             return null;
         }
     }
