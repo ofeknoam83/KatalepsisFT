@@ -14,7 +14,7 @@ namespace KatalepsisFT.Orbit.Tests.Tax;
 /// SQLite cannot add up decimal columns on the server (TaxService.GetAsync does, which Postgres handles), so this context
 /// stores decimals as double. The values used in the tests are exact in double, so nothing is rounded.
 /// </summary>
-internal sealed class SqliteDecimalContext(DbContextOptions<RiaDbContext> options) : RiaDbContext(options)
+internal class SqliteDecimalContext(DbContextOptions<RiaDbContext> options) : RiaDbContext(options)
 {
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -34,6 +34,8 @@ internal sealed class TaxDb : IDisposable
         Db = NewContext();
         Db.Database.EnsureCreated();
     }
+
+    public Microsoft.Data.Sqlite.SqliteConnection Connection => _connection;
 
     public RiaDbContext Db { get; }
 
@@ -401,5 +403,38 @@ public class TaxServiceTests : IDisposable
 
         (await _t.NewContext().TaxProfiles.SingleAsync()).LastFillId.ShouldBe(fill);
         (await Service().SyncFillsAsync(_account.Id, default)).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(1)] // after nothing is saved
+    [InlineData(2)] // after the first lot was saved
+    [InlineData(3)] // at the last save, which holds the gains and the profile
+    public async Task A_run_that_fails_part_way_stores_nothing_and_a_later_run_books_every_fill_once(int failOnSave)
+    {
+        Fill(RiaOrderSide.Buy, "BTC", 1m, 40_000m, Now.AddDays(-5));
+        Fill(RiaOrderSide.Buy, "ETH", 5m, 2_000m, Now.AddDays(-4));
+        Fill(RiaOrderSide.Sell, "BTC", 0.5m, 45_000m);
+        var failing = new ThrowingDecimalContext(new DbContextOptionsBuilder<RiaDbContext>().UseSqlite(_t.Connection).Options)
+        {
+            Failure = (call, _) => call == failOnSave ? new InvalidOperationException("boom") : null,
+        };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => new TaxService(failing, new FixedTimeProvider(new DateTimeOffset(Now, TimeSpan.Zero))).SyncFillsAsync(_account.Id, default));
+
+        await using (RiaDbContext db = _t.NewContext())
+        {
+            (await db.TaxLots.CountAsync()).ShouldBe(0);
+            (await db.RealisedGains.CountAsync()).ShouldBe(0);
+            (await db.TaxProfiles.CountAsync()).ShouldBe(0);
+        }
+
+        (await Service().SyncFillsAsync(_account.Id, default)).ShouldBe(3);
+        (await Service().SyncFillsAsync(_account.Id, default)).ShouldBe(0);
+        await using (RiaDbContext db = _t.NewContext())
+        {
+            (await db.TaxLots.OrderBy(l => l.Id).Select(l => new { l.Asset, l.RemainingQuantity }).ToListAsync()).Select(l => (l.Asset, l.RemainingQuantity)).ShouldBe([("BTC", 0.5m), ("ETH", 5m)]);
+            (await db.RealisedGains.CountAsync()).ShouldBe(1);
+            (await db.RealisedGains.SingleAsync()).GainUsd.ShouldBe(2_500m);
+        }
     }
 }

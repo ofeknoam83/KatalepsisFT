@@ -51,6 +51,9 @@ public sealed class ExecutionFixture : IDisposable
             });
     }
 
+    /// <summary>Added for the tax tests: contexts of another type on the same in-memory database.</summary>
+    public SqliteConnection Connection => _connection;
+
     public ITargetEngine Engine { get; } = Substitute.For<ITargetEngine>();
     public IMarketSnapshotProvider Snapshots { get; } = Substitute.For<IMarketSnapshotProvider>();
     public IExistingWalletReader Wallets { get; } = Substitute.For<IExistingWalletReader>();

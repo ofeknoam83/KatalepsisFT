@@ -96,6 +96,7 @@ public class RiaControllerRoleTests
         ["GET api/orbit/proposals/{id:int}/harvest"] = Read,
         ["GET api/orbit/accounts/{id:int}/statement"] = Read,
         ["GET api/orbit/fees/summary"] = Read,
+        ["GET api/orbit/people"] = Read,
         ["POST api/orbit/execution/halt"] = Write,
         ["POST api/orbit/execution/halts/{haltId:int}/release"] = AdminOnly,
     };
@@ -160,6 +161,7 @@ public class RiaControllerRoleTests
             .ShouldBe(
                 [
                     nameof(OrbitDirectIndexController),
+                    nameof(OrbitPeopleController),
                     nameof(OrbitStatementController),
                     nameof(OrbitTaxController),
                     nameof(RiaAccountsController),

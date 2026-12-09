@@ -153,38 +153,98 @@ public class TaxLotLedgerTests
         gains.Single(g => g.LotId == 2).LongTerm.ShouldBeFalse();
     }
 
+    private static List<LotView> Views(decimal price, decimal threshold, params RiaTaxLot[] lots) =>
+        TaxLotLedger.MarkHarvestable(lots.Select(l => TaxLotLedger.View(l, price, Now)), threshold);
+
+    [Fact]
+    public void View_alone_never_marks_a_lot_harvestable()
+    {
+        TaxLotLedger.View(Lot(1, 1m, 10_000m), 1m, Now).Harvestable.ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(500, true)] // exactly the threshold
     [InlineData(501, true)]
     [InlineData(499.99, false)]
-    public void View_flags_a_lot_harvestable_at_or_beyond_the_threshold(double loss, bool expected)
+    public void An_asset_is_harvestable_at_or_beyond_the_threshold(double loss, bool expected)
     {
-        RiaTaxLot lot = Lot(1, 1m, 10_000m);
+        List<LotView> views = Views(10_000m - (decimal)loss, 500m, Lot(1, 1m, 10_000m));
 
-        LotView view = TaxLotLedger.View(lot, 10_000m - (decimal)loss, Now, 500m);
-
-        view.Harvestable.ShouldBe(expected);
-        view.GainUsd.ShouldBe(-(decimal)loss);
+        views.ShouldHaveSingleItem().Harvestable.ShouldBe(expected);
+        views[0].GainUsd.ShouldBe(-(decimal)loss);
     }
 
     [Fact]
-    public void View_never_flags_a_lot_without_a_price()
+    public void A_tiny_lot_is_harvested_along_with_a_big_one_of_the_same_asset()
     {
-        RiaTaxLot lot = Lot(1, 1m, 10_000m);
+        // 0.005 BTC at 100k loses 200; 1 BTC at 90k loses 30,000 at a price of 60k. The small lot alone is under a 500 threshold.
+        List<LotView> views = Views(60_000m, 500m, Lot(1, 0.005m, 100_000m), Lot(2, 1m, 90_000m));
 
-        LotView view = TaxLotLedger.View(lot, 0m, Now, 500m);
-
-        view.Harvestable.ShouldBeFalse();
-        view.ValueUsd.ShouldBe(0m);
-        view.GainUsd.ShouldBe(-10_000m);
+        views.ShouldAllBe(v => v.Harvestable);
+        Views(60_000m, 500m, Lot(1, 0.005m, 100_000m)).ShouldHaveSingleItem().Harvestable.ShouldBeFalse(); // 200 alone: not worth it
     }
 
     [Fact]
-    public void View_never_flags_a_gain_even_with_a_zero_threshold_and_a_negative_threshold_is_its_magnitude()
+    public void Several_small_losses_that_add_up_to_the_threshold_are_all_harvestable()
     {
-        TaxLotLedger.View(Lot(1, 1m, 100m), 150m, Now, 0m).Harvestable.ShouldBeFalse();
-        TaxLotLedger.View(Lot(1, 1m, 100m), 90m, Now, -5m).Harvestable.ShouldBeTrue();
-        TaxLotLedger.View(Lot(1, 1m, 100m), 97m, Now, -5m).Harvestable.ShouldBeFalse();
+        RiaTaxLot[] lots = Enumerable.Range(1, 5).Select(i => Lot(i, 1m, 1_400m)).ToArray();
+
+        List<LotView> views = Views(1_000m, 500m, lots); // each loses 400, together 2,000
+
+        views.Count.ShouldBe(5);
+        views.ShouldAllBe(v => v.Harvestable);
+        Views(1_000m, 500m, lots[0]).Single().Harvestable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_lot_in_profit_is_never_marked_even_when_its_asset_is_worth_harvesting()
+    {
+        List<LotView> views = Views(50_000m, 500m, Lot(1, 1m, 60_000m), Lot(2, 1m, 40_000m), Lot(3, 1m, 50_000m));
+
+        views.Single(v => v.Id == 1).Harvestable.ShouldBeTrue();
+        views.Single(v => v.Id == 2).Harvestable.ShouldBeFalse(); // a gain
+        views.Single(v => v.Id == 3).Harvestable.ShouldBeFalse(); // break even
+    }
+
+    [Fact]
+    public void Profits_do_not_offset_losses_when_judging_the_asset()
+    {
+        // 300 lost and 5,000 gained: the asset's losses are 300, under the threshold.
+        List<LotView> views = Views(100m, 500m, Lot(1, 1m, 400m), Lot(2, 1m, 10m));
+
+        views.ShouldAllBe(v => !v.Harvestable);
+    }
+
+    [Fact]
+    public void The_threshold_is_judged_per_asset_not_across_assets()
+    {
+        List<LotView> views = TaxLotLedger.MarkHarvestable(
+            [
+                TaxLotLedger.View(Lot(1, 1m, 1_300m, asset: "BTC"), 1_000m, Now), // -300
+                TaxLotLedger.View(Lot(2, 1m, 1_300m, asset: "ETH"), 1_000m, Now), // -300
+            ],
+            500m
+        );
+
+        views.ShouldAllBe(v => !v.Harvestable);
+    }
+
+    [Fact]
+    public void A_lot_without_a_price_is_never_marked_and_does_not_count_towards_its_asset()
+    {
+        List<LotView> priced = TaxLotLedger.MarkHarvestable([TaxLotLedger.View(Lot(1, 1m, 10_000m), 0m, Now)], 500m);
+
+        priced.ShouldHaveSingleItem().Harvestable.ShouldBeFalse();
+        priced[0].GainUsd.ShouldBe(-10_000m);
+    }
+
+    [Fact]
+    public void A_zero_threshold_marks_losses_but_never_gains_and_a_negative_one_is_its_magnitude()
+    {
+        Views(150m, 0m, Lot(1, 1m, 100m)).Single().Harvestable.ShouldBeFalse();
+        Views(90m, 0m, Lot(1, 1m, 100m)).Single().Harvestable.ShouldBeTrue();
+        Views(90m, -5m, Lot(1, 1m, 100m)).Single().Harvestable.ShouldBeTrue();
+        Views(97m, -5m, Lot(1, 1m, 100m)).Single().Harvestable.ShouldBeFalse();
     }
 
     [Fact]
@@ -193,7 +253,7 @@ public class TaxLotLedgerTests
         RiaTaxLot lot = Lot(1, 4m, 100m, Now.AddDays(-400));
         lot.RemainingQuantity = 1m;
 
-        LotView view = TaxLotLedger.View(lot, 80m, Now, 5m);
+        LotView view = TaxLotLedger.View(lot, 80m, Now);
 
         view.Quantity.ShouldBe(1m);
         view.CostUsd.ShouldBe(100m);
@@ -207,9 +267,9 @@ public class TaxLotLedgerTests
     [Fact]
     public void Estimated_saving_uses_the_long_rate_for_long_term_losses_and_ignores_gains()
     {
-        LotView longLoss = TaxLotLedger.View(Lot(1, 1m, 1_000m, Now.AddDays(-500)), 500m, Now, 0m);
-        LotView shortLoss = TaxLotLedger.View(Lot(2, 1m, 1_000m, Now.AddDays(-10)), 800m, Now, 0m);
-        LotView gain = TaxLotLedger.View(Lot(3, 1m, 100m), 5_000m, Now, 0m);
+        LotView longLoss = TaxLotLedger.View(Lot(1, 1m, 1_000m, Now.AddDays(-500)), 500m, Now);
+        LotView shortLoss = TaxLotLedger.View(Lot(2, 1m, 1_000m, Now.AddDays(-10)), 800m, Now);
+        LotView gain = TaxLotLedger.View(Lot(3, 1m, 100m), 5_000m, Now);
 
         decimal saving = TaxLotLedger.EstimatedSaving([longLoss, shortLoss, gain], shortTermRate: 0.40m, longTermRate: 0.10m);
 
