@@ -90,9 +90,8 @@ public class PaperCashShortfallTests : IDisposable
         last.Status.ShouldBe(RiaOrderStatus.Filled);
         last.FilledQuantity.ShouldBeGreaterThan(0m);
         last.FilledQuantity.ShouldBeLessThan(last.Quantity);
-        last.Error.ShouldNotBeNull().ShouldStartWith($"Bought ");
-        last.Error.ShouldContain("the cash from the sells came to");
-        last.Error.ShouldEndWith("USD less than planned.");
+        last.Error.ShouldNotBeNull().ShouldStartWith("Reduced by ");
+        last.Error.ShouldEndWith("USD: the sells brought in less cash than planned.");
         last.ChildOrders.Count(c => c.Status == RiaOrderStatus.Rejected).ShouldBe(1);
         last.ChildOrders.Single(c => c.Status == RiaOrderStatus.Rejected).Error.ShouldBe(PaperVenueGateway.OutOfCash);
         orders.Where(o => o.Id != last.Id).ShouldAllBe(o => o.Status == RiaOrderStatus.Filled && o.Error == null);

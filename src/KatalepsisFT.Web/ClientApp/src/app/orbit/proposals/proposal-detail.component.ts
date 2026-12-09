@@ -334,7 +334,7 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
                 </form>
               }
               @if (p.orders.length) {
-                <table class="ria-rt dense">
+                <table class="ria-rt dense ord" data-testid="orders-table">
                   <thead>
                     <tr>
                       <th>Instrument</th>
@@ -342,8 +342,8 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
                       <th class="num">Quantity</th>
                       <th class="num">Ref. price</th>
                       <th class="num">Notional</th>
-                      <th style="width: 140px">Weight before → after</th>
-                      <th>Execution</th>
+                      <th style="width: 120px">Weight before → after</th>
+                      <th style="width: 90px">Execution</th>
                       <th>Status</th>
                       <th class="num">Filled</th>
                     </tr>
@@ -412,15 +412,20 @@ const HIDDEN_CHECKS: ReadonlySet<string> = new Set([
                         <td>
                           <app-ria-status of="order" [value]="o.status" />
                           @if (o.error) {
-                            <div class="small neg">{{ o.error }}</div>
+                            <!-- A note on a filled order is information; on any other order it is an error. -->
+                            <div
+                              class="small"
+                              [class.neg]="o.status !== 'Filled'"
+                              [class.ria-muted]="o.status === 'Filled'"
+                            >
+                              {{ o.error }}
+                            </div>
                           }
                         </td>
-                        <td class="num">
-                          {{ o.filledQuantity | dynamicDecimal }}
+                        <td class="num fill">
+                          {{ qty(o.filledQuantity) }}
                           @if (o.averagePrice) {
-                            <div class="small ria-muted">
-                              @ {{ o.averagePrice | dynamicDecimal }}
-                            </div>
+                            <div class="small ria-muted">@ {{ px(o.averagePrice) }}</div>
                           }
                           <div class="small ria-muted">fees {{ usd(o.feesUsd, 2) }}</div>
                         </td>
@@ -817,6 +822,16 @@ export class ProposalDetailComponent implements OnInit {
   public readonly kindLabel: typeof kindLabel = kindLabel;
   public readonly dateTime: typeof dateTime = dateTime;
   public readonly Math: Math = Math;
+
+  /** A filled quantity with at most four decimals (two from 1000 up), no trailing zeros. */
+  public qty(value: number): string {
+    return String(Number(value.toFixed(value >= 1000 ? 2 : 4)));
+  }
+
+  /** An average fill price with a sensible number of decimals for its size. */
+  public px(value: number): string {
+    return String(Number(value.toFixed(value >= 10 ? 2 : value >= 1 ? 4 : 5)));
+  }
   public readonly checkFilters: { key: CheckFilter; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'blocking', label: 'Blocking' },

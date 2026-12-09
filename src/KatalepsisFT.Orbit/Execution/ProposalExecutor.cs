@@ -379,7 +379,7 @@ public sealed class ProposalExecutor(
 
         if (remainderUnfunded)
         {
-            parent.Error = $"Bought {parent.FilledQuantity:0.########} of {parent.Quantity:0.########}: the cash from the sells came to {Remaining(parent) * parent.ReferencePrice:0.00} USD less than planned.";
+            parent.Error = $"Reduced by {Remaining(parent) * parent.ReferencePrice:0.00} USD: the sells brought in less cash than planned.";
         }
 
         FinalizeParent(parent, stop?.Halted == true, remainderBelowMinimum || remainderUnfunded);

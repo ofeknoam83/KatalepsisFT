@@ -430,3 +430,16 @@
     line-height: 1.9;
   }
 }
+
+// Orders table of a proposal: tighter cells so every column fits the card at 1440; figures stack right-aligned.
+.ria .ria-rt.dense.ord {
+  th:not(:first-child):not(:last-child),
+  td:not(:first-child):not(:last-child) {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  td.fill {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
