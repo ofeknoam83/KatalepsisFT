@@ -149,7 +149,7 @@ Phases 1 and 2 make a demo possible. Phase 3 can be taken at any point, whenever
 - A flagged check escalated on screen: the alert closed, and the audit trail shows who escalated it.
 - The defi worker reloaded the list and checked both wallets again.
 
-"Could not screen" was exercised in tests only (52 of them, on recorded answers), since the sources were up.
+"Could not screen" was exercised in tests only (62 of them, on recorded answers), since the sources were up.
 Nothing has run on Render yet.
 
 **Where the build differs from the plan below.**
@@ -169,15 +169,22 @@ Nothing has run on Render yet.
 - A flag is kept when a later check of the same wallet fails: it never turns into "could not screen" by itself.
   It is lifted only by an answer every source took part in.
 
-**Changed after the code review of the pull request** (Copilot, 8 December 2026; each point has a test):
+**Changed after the code reviews of the pull request** (Copilot, 8 and 9 December 2026; each point has a test):
 
 - A flag that only the on-chain list gave is no longer lost when that list cannot be asked on a later check.
 - A contract call on an EVM chain is no longer read as complete (see the limits below).
 - The list is refused when OFAC's second file comes back empty or as something else, where before it would have
   loaded with about half the addresses.
 - Re-screening after a listing no longer depends on the process that loaded the list: what is still to do is kept
-  in the database, tried every half hour, and given up after three days with the check left as "could not screen".
-  A transfer that cannot be read again keeps the addresses read before.
+  in the database and tried every half hour. Each check has its own three days from when it was found; after that
+  it is left as "could not screen". A transfer that could not be read completely, the first time or again, keeps
+  the addresses that were read, so a later listing of one of them still finds it.
+- A flagged transfer that someone has decided about is opened again when another of its addresses is listed. A
+  decision is kept when a later check finds nothing new.
+- A load of the list that another load overtook is dropped. It may be the older file, and saving it would take
+  away what the newer one added.
+- A Solana address that happens to start with "bc1" is no longer compared as a Bitcoin address.
+- The Compliance tab starts afresh when the fund changes; a result from the previous fund no longer stays on it.
 - Two people deciding one review at the same moment: one decision is recorded, the other person is told.
 - A wallet has one automatic check and a fund one default rule, also when two processes act at the same moment.
 - The page always carries every connected wallet, however many flagged checks wait.

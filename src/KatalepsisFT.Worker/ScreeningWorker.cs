@@ -62,7 +62,7 @@ public sealed class ScreeningWorker(IServiceScopeFactory scopes, TimeProvider cl
         await using AsyncServiceScope scope = scopes.CreateAsyncScope();
         if (await scope.ServiceProvider.GetRequiredService<ListChangeRescreening>().RunAsync(stoppingToken) is { } done)
         {
-            logger.LogInformation("{New} newly listed addresses: {Again} stored checks run again, {Failed} of them could not be and wait for the next round.", done.Addresses, done.Again, done.Failed);
+            logger.LogInformation("{New} newly listed addresses; {Again} stored checks run again, {Failed} of them could not be and wait for the next round.", done.Addresses, done.Again, done.Failed);
         }
     }
 

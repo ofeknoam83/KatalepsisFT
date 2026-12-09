@@ -17,7 +17,10 @@ import { FundsApi } from './funds.api';
     @if (page.data(); as d) {
       <app-page-head [crumbs]="[{ label: d.fund.name, link: ['/funds', d.fund.id] }, { label: 'Compliance' }]" [title]="d.fund.name" [renameUrl]="'/api/funds/' + d.fund.id + '/name'" renameWhat="the fund" [demo]="d.fund.isDemo" sub="Addresses and transfers checked against sanctions lists, and what was decided about each flag" [asOf]="d.asOf" [showFilter]="false" />
       <app-fund-tabs [fundId]="d.fund.id" />
-      <app-compliance-panel [fundId]="d.fund.id" />
+      <!-- A panel per fund: what was typed, and the answer to a check still on its way, belong to the fund they were made on. -->
+      @for (id of [d.fund.id]; track id) {
+        <app-compliance-panel [fundId]="id" />
+      }
     }
   `,
 })

@@ -43,7 +43,8 @@ namespace KatalepsisFT.Persistence.Migrations
                     attempted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     error = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     addresses = table.Column<int>(type: "integer", nullable: false),
-                    rechecked_through = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    rechecked_through = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
                 },
                 constraints: table =>
                 {
@@ -79,7 +80,8 @@ namespace KatalepsisFT.Persistence.Migrations
                     assignee_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     reviewed_by = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     reviewed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false),
+                    rescreen_since = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -150,13 +152,6 @@ namespace KatalepsisFT.Persistence.Migrations
                 column: "connection_id");
 
             migrationBuilder.CreateIndex(
-                name: "ix_screening_checks_one_automatic_per_connection",
-                table: "screening_checks",
-                column: "connection_id",
-                unique: true,
-                filter: "automatic");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_screening_checks_fund_id_requested_at",
                 table: "screening_checks",
                 columns: new[] { "fund_id", "requested_at" });
@@ -165,6 +160,19 @@ namespace KatalepsisFT.Persistence.Migrations
                 name: "ix_screening_checks_fund_id_state_review",
                 table: "screening_checks",
                 columns: new[] { "fund_id", "state", "review" });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_screening_checks_one_automatic_per_connection",
+                table: "screening_checks",
+                column: "connection_id",
+                unique: true,
+                filter: "automatic");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_screening_checks_rescreen_since",
+                table: "screening_checks",
+                column: "rescreen_since",
+                filter: "rescreen_since IS NOT NULL");
         }
 
         /// <inheritdoc />

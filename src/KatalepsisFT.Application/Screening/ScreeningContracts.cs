@@ -40,6 +40,12 @@ public sealed record ScreeningAnswer(
 public sealed class ScreeningException(string message, bool refused = false) : Exception(message)
 {
     public bool Refused => refused;
+
+    /// <summary>
+    /// The addresses of a transfer that were read before the answer turned out not to be complete. They are kept
+    /// with the check, so that a later listing of one of them finds it.
+    /// </summary>
+    public IReadOnlyList<ScreeningParty> Parties { get; init; } = [];
 }
 
 /// <summary>

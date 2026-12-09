@@ -712,7 +712,7 @@ Not built (**proposed**): alerts pushed to people when the execution service has
 
 ### 9.2 What the current build tests, and what it cannot
 
-About 585 test cases run in CI (`tests/`). The ones that carry the claims of section 2.1:
+About 595 test cases run in CI (`tests/`). The ones that carry the claims of section 2.1:
 
 | Claim | Test |
 |---|---|

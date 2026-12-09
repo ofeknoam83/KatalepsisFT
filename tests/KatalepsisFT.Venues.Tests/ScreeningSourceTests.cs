@@ -239,6 +239,20 @@ public class ScreeningSourceTests
     }
 
     [Theory]
+    [InlineData("0x098B716B8Aaf21512996dC57EB0615e2383E2f96", "0x098b716b8aaf21512996dc57eb0615e2383e2f96")]
+    // A Bitcoin address that starts with bc1 is one address in lower or upper case.
+    [InlineData("BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")]
+    [InlineData(" bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")]
+    // Two different Solana addresses that happen to start with bc1 stay two addresses.
+    [InlineData("bc1AAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBB", "bc1AAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBB")]
+    [InlineData("bc1aaaaaaaaaaaaaaaaaaaaBBBBBBBBBBBBBBBBBBBB", "bc1aaaaaaaaaaaaaaaaaaaaBBBBBBBBBBBBBBBBBBBB")]
+    [InlineData("1JPfVv5cWRLx1js9NWxg46dG2CGbeRz4th", "1JPfVv5cWRLx1js9NWxg46dG2CGbeRz4th")]
+    public void AnAddress_IsComparedInOneCaseOnlyWhereItsChainIgnoresCase(string address, string key)
+    {
+        SanctionedAddress.KeyOf(address).Should().Be(key);
+    }
+
+    [Theory]
     [InlineData("0x098B716B8Aaf21512996dC57EB0615e2383E2f96", ScreeningKind.Address, ScreeningNetwork.Evm)]
     [InlineData(" 0xCF51748C142beec1ef2c8f75f0e71898e4856703b6c76775d7910285694eca32 ", ScreeningKind.Transfer, ScreeningNetwork.Evm)]
     [InlineData("8425dc79625378ee7437b91771ad3aa237d6ccec566f8ad6c11121bee46660b7", ScreeningKind.Transfer, ScreeningNetwork.Bitcoin)]

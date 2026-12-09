@@ -91,7 +91,11 @@ public sealed class ScreeningService(
     private sealed record Detail(IReadOnlyList<ScreeningFinding> Findings, IReadOnlyList<ScreeningParty> Parties, IReadOnlyList<ScreeningSource> Sources);
 
     /// <summary>What the provider said, or why it could not say.</summary>
-    private sealed record Outcome(ScreeningAnswer? Answer, string? Error);
+    /// <param name="Parties">The addresses read before the provider found it could not answer completely.</param>
+    private sealed record Outcome(ScreeningAnswer? Answer, string? Error, IReadOnlyList<ScreeningParty>? Parties = null);
+
+    /// <summary>A check that must be run again because of a new listing is tried for this long. After that it stays as it is on the screen, "could not screen" unless it was flagged already.</summary>
+    public static readonly TimeSpan RescreenFor = TimeSpan.FromDays(3);
 
     // ---------------------------------------------------------------- reading
 
@@ -178,18 +182,20 @@ public sealed class ScreeningService(
     }
 
     /// <summary>Asks the provider again about a check that exists. A flag is never lost to a provider that fails the second time.</summary>
-    public Task<AlertChange<ScreeningCheckDto>> CheckAgainAsync(long checkId, Actor? actor, CancellationToken cancellationToken) => AgainAsync(checkId, actor, refusedChangesNothing: true, cancellationToken);
+    public async Task<AlertChange<ScreeningCheckDto>> CheckAgainAsync(long checkId, Actor? actor, CancellationToken cancellationToken) => (await AgainAsync(checkId, actor, rescreening: false, cancellationToken)).Result;
 
-    /// <param name="refusedChangesNothing">
-    /// What happens when the provider now refuses the question, as for a transaction no chain knows any more. A person
-    /// is told and the check is left as it was. A check that must be made again is recorded as "could not screen".
+    /// <param name="rescreening">
+    /// True when the check is run again because an address it involves has been listed since. Then a question the
+    /// provider now refuses, as for a transaction no chain knows any more, is recorded as "could not screen" and not
+    /// left as it was, and the check stops waiting once it is done or has been tried for long enough.
     /// </param>
-    private async Task<AlertChange<ScreeningCheckDto>> AgainAsync(long checkId, Actor? actor, bool refusedChangesNothing, CancellationToken cancellationToken)
+    /// <returns>The check as it now stands, and whether the provider answered completely this time.</returns>
+    private async Task<(AlertChange<ScreeningCheckDto> Result, bool Complete)> AgainAsync(long checkId, Actor? actor, bool rescreening, CancellationToken cancellationToken)
     {
         ScreeningCheck? check = await database.ScreeningChecks.Include(c => c.Actions).FirstOrDefaultAsync(c => c.Id == checkId, cancellationToken);
         if (check is null)
         {
-            return AlertChange<ScreeningCheckDto>.NotFound;
+            return (AlertChange<ScreeningCheckDto>.NotFound, true);
         }
 
         Outcome outcome;
@@ -197,24 +203,30 @@ public sealed class ScreeningService(
         {
             outcome = await RunAsync(check.Kind, check.Network, check.Reference, cancellationToken);
         }
-        catch (ScreeningException e) when (e.Refused && refusedChangesNothing)
+        catch (ScreeningException e) when (e.Refused && !rescreening)
         {
-            return AlertChange<ScreeningCheckDto>.Refused(e.Message);
+            return (AlertChange<ScreeningCheckDto>.Refused(e.Message), false);
         }
         catch (ScreeningException e) when (e.Refused)
         {
-            outcome = new Outcome(null, e.Message);
+            outcome = new Outcome(null, e.Message, e.Parties);
         }
 
         bool waited = check.WaitsForReview;
-        Apply(check, outcome, clock.GetUtcNow(), isNew: false, actor);
+        DateTimeOffset now = clock.GetUtcNow();
+        bool complete = Apply(check, outcome, now, isNew: false, actor);
+        if (check.RescreenSince is { } since && (complete || (rescreening && now - since > RescreenFor)))
+        {
+            check.RescreenSince = null;
+        }
+
         if (!await SaveUnlessChangedAsync(cancellationToken))
         {
-            return AlertChange<ScreeningCheckDto>.Refused(ChangedMeanwhile);
+            return (AlertChange<ScreeningCheckDto>.Refused(ChangedMeanwhile), false);
         }
 
         await AfterChangeAsync(check.FundId, check.WaitsForReview || waited, cancellationToken);
-        return new AlertChange<ScreeningCheckDto>(Dto(check), null);
+        return (new AlertChange<ScreeningCheckDto>(Dto(check), null), complete);
     }
 
     private const string ChangedMeanwhile = "This check was changed by someone else at the same moment. Open it again to see where it stands.";
@@ -285,7 +297,11 @@ public sealed class ScreeningService(
                 outcome = new Outcome(null, e.Message);
             }
 
-            Apply(check, outcome, now, isNew, null);
+            if (Apply(check, outcome, now, isNew, null))
+            {
+                check.RescreenSince = null;
+            }
+
             if (isNew)
             {
                 database.ScreeningChecks.Add(check);
@@ -321,37 +337,54 @@ public sealed class ScreeningService(
     }
 
     /// <summary>
-    /// Runs again every stored check that is not flagged and involves one of these addresses: an address that was
-    /// clear when it was checked and has been listed since must not stay "not listed".
+    /// Marks every stored check that involves one of these addresses as due to be run again: an address that was
+    /// clear when it was checked and has been listed since must not stay "not listed", and a transfer flagged for
+    /// one party must show the second. It asks no outside system, so it cannot fail for want of one.
     /// </summary>
-    /// <returns>How many checks were run again, and how many of those could not be: they must be tried again.</returns>
-    public async Task<(int Again, int Failed)> RecheckNewlyListedAsync(IReadOnlyCollection<string> newKeys, CancellationToken cancellationToken)
+    /// <returns>How many checks were marked.</returns>
+    public async Task<int> MarkForRescreeningAsync(IReadOnlyCollection<string> newKeys, CancellationToken cancellationToken)
     {
         if (newKeys.Count == 0)
         {
-            return (0, 0);
+            return 0;
         }
 
         HashSet<string> keys = newKeys.ToHashSet(StringComparer.Ordinal);
-        var stored = await database.ScreeningChecks.AsNoTracking().Where(c => c.State != ScreeningState.Flagged).Select(c => new { c.Id, c.Kind, c.Reference, c.DetailJson }).ToListAsync(cancellationToken);
-        int again = 0;
-        int failed = 0;
-        foreach (var check in stored)
+        var stored = await database.ScreeningChecks.AsNoTracking().Where(c => c.RescreenSince == null).Select(c => new { c.Id, c.Kind, c.Reference, c.DetailJson }).ToListAsync(cancellationToken);
+        List<long> involved = stored
+            .Where(c => c.Kind == ScreeningKind.Address ? keys.Contains(SanctionedAddress.KeyOf(c.Reference)) : Read(c.DetailJson).Parties.Any(p => keys.Contains(SanctionedAddress.KeyOf(p.Address))))
+            .Select(c => c.Id)
+            .ToList();
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (long[] some in involved.Chunk(200))
         {
-            bool involved = check.Kind == ScreeningKind.Address ? keys.Contains(SanctionedAddress.KeyOf(check.Reference)) : Read(check.DetailJson).Parties.Any(p => keys.Contains(SanctionedAddress.KeyOf(p.Address)));
-            if (involved)
+            foreach (ScreeningCheck check in await database.ScreeningChecks.Where(c => some.Contains(c.Id)).ToListAsync(cancellationToken))
             {
-                // One of its addresses is listed now. If it cannot be checked, it must not go on reading "not listed".
-                AlertChange<ScreeningCheckDto> result = await AgainAsync(check.Id, null, refusedChangesNothing: false, cancellationToken);
-                again++;
-                if (result.Error is not null || result.Value?.State == ScreeningState.CouldNotScreen)
-                {
-                    failed++;
-                }
+                check.RescreenSince ??= now;
+            }
+
+            // A check someone changed at the same moment is not marked by this save. Nothing is acknowledged then, and the next round marks it.
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
+        return involved.Count;
+    }
+
+    /// <summary>Runs again every check marked as due. One that cannot be run stays marked, for up to <see cref="RescreenFor"/> from when it was marked.</summary>
+    /// <returns>How many checks were run again, and how many of those could not be.</returns>
+    public async Task<(int Again, int Failed)> RescreenDueAsync(CancellationToken cancellationToken)
+    {
+        List<long> due = await database.ScreeningChecks.AsNoTracking().Where(c => c.RescreenSince != null).OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(cancellationToken);
+        int failed = 0;
+        foreach (long checkId in due)
+        {
+            if (!(await AgainAsync(checkId, null, rescreening: true, cancellationToken)).Complete)
+            {
+                failed++;
             }
         }
 
-        return (again, failed);
+        return (due.Count, failed);
     }
 
     private async Task<Outcome> RunAsync(ScreeningKind kind, ScreeningNetwork network, string reference, CancellationToken cancellationToken)
@@ -362,7 +395,7 @@ public sealed class ScreeningService(
         }
         catch (ScreeningException e) when (!e.Refused)
         {
-            return new Outcome(null, e.Message);
+            return new Outcome(null, e.Message, e.Parties);
         }
         catch (Exception e) when (e is not OperationCanceledException and not ScreeningException)
         {
@@ -371,15 +404,20 @@ public sealed class ScreeningService(
         }
     }
 
-    /// <summary>Writes an outcome onto a check, opening a review when it turns flagged and keeping a flag the provider could not confirm again.</summary>
-    private void Apply(ScreeningCheck check, Outcome outcome, DateTimeOffset now, bool isNew, Actor? actor)
+    /// <summary>
+    /// Writes an outcome onto a check, opening a review when it turns flagged, opening it again when a flagged check
+    /// gains a finding nobody has decided about, and keeping a flag the provider could not confirm again.
+    /// </summary>
+    /// <returns>True when the provider answered completely and the answer was written; false when it could not, whatever was kept.</returns>
+    private bool Apply(ScreeningCheck check, Outcome outcome, DateTimeOffset now, bool isNew, Actor? actor)
     {
         ScreeningState? before = isNew ? null : check.State;
+        bool reopened = false;
         if (before == ScreeningState.Flagged && outcome.Answer is { Flagged: false } partly && partly.Sources.FirstOrDefault(s => s.AsOf is null) is { } silent)
         {
             // A flag is lifted only by an answer every source took part in: the one that is silent may be the one that named the address.
             Stands(check, now, actor, $"{StandsNote} {silent.Name}: {silent.Note}");
-            return;
+            return false;
         }
 
         if (outcome.Answer is not { } answer)
@@ -388,19 +426,21 @@ public sealed class ScreeningService(
             {
                 // The flag stands. That the later check failed is written down, and the check stays due.
                 Stands(check, now, actor, $"{StandsNote} {outcome.Error}");
-                return;
+                return false;
             }
 
             check.State = ScreeningState.CouldNotScreen;
             check.Summary = Cut(outcome.Error ?? "The provider did not answer.", 600);
             check.Risk = null;
             check.Sanctioned = false;
-            // The addresses read on an earlier check are kept: they are how a later listing of one of them finds this check.
-            IReadOnlyList<ScreeningParty> known = Read(check.DetailJson).Parties;
+            // The addresses that were read, this time or on an earlier check, are kept: they are how a later listing of one of them finds this check.
+            IReadOnlyList<ScreeningParty> known = outcome.Parties is { Count: > 0 } read ? read : Read(check.DetailJson).Parties;
             check.DetailJson = known.Count > 0 ? JsonSerializer.Serialize(new Detail([], known, []), Json) : null;
         }
         else
         {
+            static string Found(ScreeningFinding finding) => $"{SanctionedAddress.KeyOf(finding.Address)}|{finding.Entity}";
+            HashSet<string> decidedAbout = before == ScreeningState.Flagged ? Read(check.DetailJson).Findings.Select(Found).ToHashSet(StringComparer.Ordinal) : [];
             check.State = answer.Flagged ? ScreeningState.Flagged : ScreeningState.Clear;
             check.Network = answer.Network;
             check.Chain = answer.Chain;
@@ -408,7 +448,9 @@ public sealed class ScreeningService(
             check.Risk = answer.Risk;
             check.Sanctioned = answer.Sanctioned;
             check.DetailJson = JsonSerializer.Serialize(new Detail(answer.Findings, answer.Parties, answer.Sources), Json);
-            if (answer.Flagged && before != ScreeningState.Flagged)
+            // A decision covers what was found when it was made. A party listed since is a finding nobody has decided about.
+            reopened = answer.Flagged && before == ScreeningState.Flagged && check.Review is ReviewState.Cleared or ReviewState.Escalated && answer.Findings.Any(f => !decidedAbout.Contains(Found(f)));
+            if (answer.Flagged && (before != ScreeningState.Flagged || reopened))
             {
                 check.Review = ReviewState.Open;
                 check.ReviewedBy = null;
@@ -428,10 +470,12 @@ public sealed class ScreeningService(
         {
             check.Record(ScreeningActionKind.Checked, now, actor?.UserId, actor?.Name, check.Summary);
         }
-        else if (before != check.State)
+        else if (before != check.State || reopened)
         {
             check.Record(ScreeningActionKind.ResultChanged, now, null, null, check.Summary);
         }
+
+        return outcome.Answer is not null;
     }
 
     private const string StandsNote = "Could not be checked again completely; the flag stands.";

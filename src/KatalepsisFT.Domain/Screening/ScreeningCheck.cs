@@ -125,6 +125,13 @@ public class ScreeningCheck
     /// <summary>Changes on every save, so two people deciding the same review at the same moment cannot both succeed.</summary>
     public uint Version { get; set; }
 
+    /// <summary>
+    /// Set when an address this check involves was listed after the check was made: it must be run again. Cleared
+    /// once it has been, or once it has been tried for long enough; each check has its own time, so a newer listing
+    /// does not keep an older check waiting.
+    /// </summary>
+    public DateTimeOffset? RescreenSince { get; set; }
+
     public bool WaitsForReview => State == ScreeningState.Flagged && Review == ReviewState.Open;
 
     public ScreeningAction Record(ScreeningActionKind kind, DateTimeOffset at, int? userId, string? userName, string? note = null)
@@ -170,13 +177,18 @@ public class SanctionedAddress
     public DateTimeOffset FirstSeenAt { get; set; }
 
     /// <summary>
-    /// The form two spellings of one address share. Addresses that start with 0x or bc1 mean the same in any case;
-    /// every other format is case-sensitive, where a different case is a different address.
+    /// The form two spellings of one address share. An address that starts with 0x means the same in any case. So
+    /// does a Bitcoin address that starts with bc1, which is written all in one case. Every other format is
+    /// case-sensitive, where a different case is a different address: that includes a Solana address that happens
+    /// to start with "bc1", which mixes cases as a Bitcoin one never does.
     /// </summary>
     public static string KeyOf(string address)
     {
         string trimmed = address.Trim();
-        return trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("bc1", StringComparison.OrdinalIgnoreCase) ? trimmed.ToLowerInvariant() : trimmed;
+        bool anyCase =
+            trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            || (trimmed.StartsWith("bc1", StringComparison.OrdinalIgnoreCase) && (trimmed == trimmed.ToLowerInvariant() || trimmed == trimmed.ToUpperInvariant()));
+        return anyCase ? trimmed.ToLowerInvariant() : trimmed;
     }
 }
 
@@ -199,4 +211,7 @@ public class SanctionsList
     /// wait for that, whichever process loaded them and however often the work was interrupted.
     /// </summary>
     public DateTimeOffset? RecheckedThrough { get; set; }
+
+    /// <summary>Changes on every save. A load that started before another one finished is told so when it saves, and is dropped.</summary>
+    public uint Version { get; set; }
 }

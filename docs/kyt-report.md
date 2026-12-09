@@ -38,7 +38,7 @@ Input that is neither an address nor a hash, or a hash no chain knows, is refuse
 
 ## 2. How it was checked
 
-Tests: 585 pass in the whole solution, 52 of them new for screening, on recorded answers from each source
+Tests: 595 pass in the whole solution, 62 of them new for screening, on recorded answers from each source
 (`tests/KatalepsisFT.Venues.Tests/ScreeningSourceTests.cs`, `tests/KatalepsisFT.Web.Tests/Screening/ScreeningApiTests.cs`).
 
 Against the real sources, from the application running in the build environment on 8 December 2026:
@@ -111,17 +111,21 @@ Sign in as an Admin.
 
 ## 4a. After the code review
 
-Copilot reviewed the pull request on 8 December 2026 and raised eleven points. All eleven were real and are fixed,
-each with a test. The ones that change what a user sees:
+Copilot reviewed the pull request on 8 December 2026 and raised eleven points, and again on 9 December and raised
+six more. All seventeen were real and are fixed, each with a test. The ones that change what a user sees:
 
 - A contract call on an EVM chain is no longer read as complete (first row of the table above).
 - A flag only the on-chain list gave is kept when that list cannot be asked on a later check.
 - Two people deciding one review at the same moment: one decision is recorded, the other person is told.
 - An earlier check involving an address listed later is found whichever process loaded the list, and is tried
   again every half hour for three days if it cannot be read.
+- A flagged transfer that was already cleared or escalated is opened for review again when another of its
+  addresses is listed.
+- The Compliance tab no longer shows the last result of the previous fund after switching funds.
 
-The rest close gaps a user would not have seen until they went wrong: a half-read OFAC file, two checks for one
-wallet, two default rules for one fund, a page that dropped wallets behind many flags.
+The rest close gaps a user would not have seen until they went wrong: a half-read OFAC file, an older copy of the
+list saved over a newer one, two checks for one wallet, two default rules for one fund, a page that dropped
+wallets behind many flags, a Solana address compared as a Bitcoin one.
 
 ## 5. Release
 

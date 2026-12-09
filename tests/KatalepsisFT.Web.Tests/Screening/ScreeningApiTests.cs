@@ -29,9 +29,27 @@ internal sealed class FakeSanctionsList : ISanctionsListSource
     public List<ListedAddress> Listed { get; } = [];
     public ScreeningException? Failure { get; set; }
 
+    /// <summary>Runs once, after the file has been sent and before the caller has it: what happens elsewhere during a slow download.</summary>
+    public Func<Task>? DuringDownload { get; set; }
+
     public string Name => "OFAC SDN";
 
-    public Task<IReadOnlyList<ListedAddress>> LoadAsync(CancellationToken cancellationToken) => Failure is null ? Task.FromResult<IReadOnlyList<ListedAddress>>(Listed.ToList()) : throw Failure;
+    public async Task<IReadOnlyList<ListedAddress>> LoadAsync(CancellationToken cancellationToken)
+    {
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+
+        List<ListedAddress> sent = Listed.ToList();
+        if (DuringDownload is { } meanwhile)
+        {
+            DuringDownload = null;
+            await meanwhile();
+        }
+
+        return sent;
+    }
 }
 
 /// <summary>Public chains as the test sets them.</summary>
@@ -76,6 +94,7 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
             services.AddSingleton<IChainReader>(Chains);
         });
         Ofac.Failure = null;
+        Ofac.DuringDownload = null;
         Ofac.Listed.Clear();
         Ofac.Listed.Add(new ListedAddress("ETH", Lazarus, "LAZARUS GROUP", 27307, "DPRK3"));
         Ofac.Listed.Add(new ListedAddress("XBT", ListedBitcoin, "HEBEI ATUN TRADING CO., LTD.", 32313, "ILLICIT-DRUGS-EO14059"));
@@ -550,9 +569,10 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         transfer.State.Should().Be(ScreeningState.Clear);
         unread.State.Should().Be(ScreeningState.CouldNotScreen);
         unread.Parties.Select(p => p.Address).Should().Equal(Clean.ToLowerInvariant(), later);
+        // The new address is dealt with once the check is found; the check then waits on its own until it can be read.
         whileDown.Should().Be((1, 1, 1));
-        stillWaiting.Should().Be((1, 1, 1));
-        onceBack.Should().Be((1, 1, 0));
+        stillWaiting.Should().Be((0, 1, 1));
+        onceBack.Should().Be((0, 1, 0));
         nothingLeft.Should().BeNull();
         found.State.Should().Be(ScreeningState.Flagged);
         found.Review.Should().Be(ReviewState.Open);
@@ -576,6 +596,108 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         transfer.State.Should().Be(ScreeningState.Clear);
         after.State.Should().Be(ScreeningState.CouldNotScreen);
         after.Parties.Should().ContainSingle().Which.Address.Should().Be(later);
+    }
+
+    [Fact]
+    public async Task ACheckThatCannotBeRunAgain_StopsWaitingThreeDaysAfterItWasFound_WhateverHasBeenListedSince()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000dc";
+        string hash = "0x" + new string('c', 64);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(later, "Recipient")], true);
+        ScreeningCheckDto transfer = await CheckAsync(fundId, hash);
+        Chains.TransferFailure = new ScreeningException("Ethereum did not answer.");
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60004, "CYBER2"));
+        await ReloadListAsync();
+        await RescreenAsync();
+
+        // Four days on it still cannot be read, and OFAC has listed something else in the meantime.
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FtDbContext>().ScreeningChecks.Where(c => c.Id == transfer.Id).ExecuteUpdateAsync(c => c.SetProperty(x => x.RescreenSince, DateTimeOffset.UtcNow.AddDays(-4)));
+        }
+
+        Ofac.Listed.Add(new ListedAddress("ETH", "0x00000000000000000000000000000000000000dd", "ANOTHER LTD", 60005, "CYBER2"));
+        await ReloadListAsync();
+        (int Addresses, int Again, int Failed)? lastTry = await RescreenAsync();
+        (int Addresses, int Again, int Failed)? after = await RescreenAsync();
+        ScreeningCheckDto left = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+
+        lastTry.Should().Be((1, 1, 1));
+        after.Should().BeNull();
+        left.State.Should().Be(ScreeningState.CouldNotScreen, "what could not be checked is never left reading \"not listed\"");
+    }
+
+    [Fact]
+    public async Task ATransferNotReadCompletely_KeepsTheAddressesThatWereRead_SoALaterListingOfOneFlagsIt()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000de";
+        string hash = "0x" + new string('b', 64);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(Clean.ToLowerInvariant(), "Sender"), new TransferParty(later, "Recipient")], false, "This transaction calls a contract.");
+        ScreeningCheckDto partly = await CheckAsync(fundId, hash);
+
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60006, "CYBER2"));
+        await ReloadListAsync();
+        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
+        ScreeningCheckDto found = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+
+        partly.State.Should().Be(ScreeningState.CouldNotScreen);
+        partly.Summary.Should().Be("This transaction calls a contract. None of the 2 addresses that were read is listed, but it cannot be screened completely.");
+        partly.Parties.Select(p => p.Address).Should().Equal(Clean.ToLowerInvariant(), later);
+        rescreened.Should().Be((1, 1, 0));
+        found.State.Should().Be(ScreeningState.Flagged);
+        found.Review.Should().Be(ReviewState.Open);
+    }
+
+    [Fact]
+    public async Task ADecidedFlag_IsOpenedAgainWhenAnotherPartyIsListed_AndNotWhenNothingNewIsFound()
+    {
+        (int fundId, _) = await NewFundAsync();
+        const string later = "0x00000000000000000000000000000000000000df";
+        string hash = "0x" + new string('a', 64);
+        Chains.Transfers[hash] = new TransferParties(ScreeningNetwork.Evm, "Ethereum", [new TransferParty(Lazarus.ToLowerInvariant(), "Sender"), new TransferParty(later, "Recipient")], true);
+        ScreeningCheckDto flagged = await CheckAsync(fundId, hash);
+        await ActAsync(flagged.Id, "escalate", new { note = "Reported." });
+
+        ScreeningCheckDto sameAgain = await ActAsync(flagged.Id, "again");
+        int alertsWhileDecided = (await ScreeningAlertsAsync(fundId)).Count;
+        Ofac.Listed.Add(new ListedAddress("ETH", later, "LATER LISTED LTD", 60007, "CYBER2"));
+        await ReloadListAsync();
+        (int Addresses, int Again, int Failed)? rescreened = await RescreenAsync();
+        ScreeningCheckDto reopened = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single();
+
+        sameAgain.Review.Should().Be(ReviewState.Escalated, "the decision covers what was found when it was made");
+        alertsWhileDecided.Should().Be(0);
+        rescreened.Should().Be((1, 1, 0));
+        reopened.Findings.Select(f => f.Entity).Should().BeEquivalentTo("LAZARUS GROUP", "LATER LISTED LTD");
+        reopened.Review.Should().Be(ReviewState.Open);
+        reopened.ReviewedBy.Should().BeNull();
+        reopened.Actions.Last().Kind.Should().Be(ScreeningActionKind.ResultChanged);
+        (await ScreeningAlertsAsync(fundId)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ALoadOvertakenByANewerOne_IsDropped_AndDoesNotTakeAwayWhatTheNewerOneAdded()
+    {
+        const string newer = "0x00000000000000000000000000000000000000e0";
+        ListRefresh? overtaking = null;
+        // A slow download of the file as it was. While it is on its way OFAC lists an address, and another process loads that.
+        Ofac.DuringDownload = async () =>
+        {
+            Ofac.Listed.Add(new ListedAddress("ETH", newer, "NEWLY LISTED LTD", 60008, "CYBER2"));
+            overtaking = await ReloadListAsync();
+        };
+
+        ListRefresh overtaken = await ReloadListAsync();
+        using IServiceScope scope = _app!.Services.CreateScope();
+        bool stillListed = await scope.ServiceProvider.GetRequiredService<FtDbContext>().SanctionedAddresses.AnyAsync(a => a.AddressKey == newer);
+
+        overtaking!.Loaded.Should().BeTrue();
+        overtaking.NewKeys.Should().Equal(newer);
+        overtaken.Loaded.Should().BeFalse();
+        overtaken.Error.Should().Be(SanctionsListStore.LoadedElsewhere);
+        stillListed.Should().BeTrue();
     }
 
     [Fact]

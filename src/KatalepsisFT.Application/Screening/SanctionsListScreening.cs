@@ -1,6 +1,7 @@
 using System.Globalization;
 using KatalepsisFT.Domain.Screening;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace KatalepsisFT.Application.Screening;
 
@@ -11,7 +12,7 @@ public sealed record ListRefresh(bool Loaded, IReadOnlyList<string> NewKeys, str
 /// The copy of a sanctions list kept in the database. It is loaded whole from the publisher once a day; checks are
 /// made against the copy, and are refused when the copy is too old to trust.
 /// </summary>
-public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSource source, TimeProvider clock)
+public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSource source, IServiceScopeFactory scopes, TimeProvider clock)
 {
     /// <summary>The list is loaded again once the copy is this old.</summary>
     public static readonly TimeSpan RefreshAfter = TimeSpan.FromHours(24);
@@ -21,6 +22,8 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
 
     /// <summary>After a failed load the publisher is left alone for this long, so every check does not wait on it again.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+
+    public const string LoadedElsewhere = "The list was being loaded by another process at the same moment; this load was dropped.";
 
     public string Name => source.Name;
 
@@ -54,9 +57,47 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         );
     }
 
-    /// <summary>Loads the list from its publisher and replaces the copy. A load that fails, or comes back implausibly short, changes nothing.</summary>
+    /// <summary>
+    /// Loads the list from its publisher and replaces the copy. A load that fails, or comes back implausibly short,
+    /// changes nothing. Neither does one that another process overtook: a download that started before another
+    /// load was saved may be the older file, and saving it would take away what the newer one added.
+    /// It is a unit of work of its own, so nothing the caller has not saved yet is saved or dropped with it.
+    /// </summary>
     public async Task<ListRefresh> RefreshAsync(CancellationToken cancellationToken)
     {
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        IFtDbContext own = scope.ServiceProvider.GetRequiredService<IFtDbContext>();
+        try
+        {
+            return await RefreshAsync(own, cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Every load and every attempt writes the list's row. It was written after this load read it.
+            return new ListRefresh(false, [], LoadedElsewhere);
+        }
+    }
+
+    private async Task<ListRefresh> RefreshAsync(IFtDbContext own, CancellationToken cancellationToken)
+    {
+        // Read before the download and held until the save: the save goes through only if nobody wrote the row in between.
+        SanctionsList? state = await own.SanctionsLists.FirstOrDefaultAsync(l => l.Name == source.Name, cancellationToken);
+        if (state is null)
+        {
+            state = new SanctionsList { Name = source.Name };
+            own.SanctionsLists.Add(state);
+            await own.SaveChangesAsync(cancellationToken);
+        }
+
+        DateTimeOffset now = clock.GetUtcNow();
+        async Task<ListRefresh> FailedAsync(string error)
+        {
+            state.AttemptedAt = now;
+            state.Error = error.Length > 500 ? error[..500] : error;
+            await own.SaveChangesAsync(cancellationToken);
+            return new ListRefresh(false, [], error);
+        }
+
         IReadOnlyList<ListedAddress> listed;
         try
         {
@@ -64,20 +105,17 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         }
         catch (ScreeningException e)
         {
-            await RecordAttemptAsync(e.Message, null, cancellationToken);
-            return new ListRefresh(false, [], e.Message);
+            return await FailedAsync(e.Message);
         }
 
-        List<SanctionedAddress> existing = await database.SanctionedAddresses.Where(a => a.List == source.Name).ToListAsync(cancellationToken);
+        List<SanctionedAddress> existing = await own.SanctionedAddresses.Where(a => a.List == source.Name).ToListAsync(cancellationToken);
         // A publisher that suddenly names half as many addresses is far more likely to have sent a broken file than to have delisted them.
         if (listed.Count == 0 || listed.Count < existing.Count / 2)
         {
-            string tooShort = $"The list came back with {listed.Count} addresses where {existing.Count} were expected; the copy was kept.";
-            await RecordAttemptAsync(tooShort, null, cancellationToken);
-            return new ListRefresh(false, [], tooShort);
+            return await FailedAsync($"The list came back with {listed.Count} addresses where {existing.Count} were expected; the copy was kept.");
         }
 
-        DateTimeOffset now = clock.GetUtcNow();
+        now = clock.GetUtcNow();
         static string Row(string currency, int entityId, string key) => $"{entityId}|{currency}|{key}";
         Dictionary<string, SanctionedAddress> byRow = existing.ToDictionary(a => Row(a.Currency, a.EntityId, a.AddressKey));
         HashSet<string> knownKeys = existing.Select(a => a.AddressKey).ToHashSet(StringComparer.Ordinal);
@@ -97,12 +135,12 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
 
             if (byRow.TryGetValue(row, out SanctionedAddress? kept))
             {
-                kept.EntityName = address.EntityName;
-                kept.Program = address.Program;
+                kept.EntityName = address.EntityName.Length > 400 ? address.EntityName[..400] : address.EntityName;
+                kept.Program = address.Program is { Length: > 200 } ? address.Program[..200] : address.Program;
                 continue;
             }
 
-            database.SanctionedAddresses.Add(
+            own.SanctionedAddresses.Add(
                 new SanctionedAddress
                 {
                     List = source.Name,
@@ -122,18 +160,12 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         }
 
         // An address the publisher no longer names is no longer listed.
-        database.SanctionedAddresses.RemoveRange(existing.Where(a => !seen.Contains(Row(a.Currency, a.EntityId, a.AddressKey))));
-        try
-        {
-            await RecordAttemptAsync(null, allKeys.Count, cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            // Another process loaded the list at the same moment; its copy is the one that stands.
-            database.DiscardChanges();
-            return new ListRefresh(true, [], null);
-        }
-
+        own.SanctionedAddresses.RemoveRange(existing.Where(a => !seen.Contains(Row(a.Currency, a.EntityId, a.AddressKey))));
+        state.AttemptedAt = now;
+        state.LoadedAt = now;
+        state.Error = null;
+        state.Addresses = allKeys.Count;
+        await own.SaveChangesAsync(cancellationToken);
         return new ListRefresh(true, newKeys.ToList(), null);
     }
 
@@ -149,36 +181,28 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
         return pending.Count == 0 ? null : (pending.Select(a => a.AddressKey).Distinct(StringComparer.Ordinal).ToList(), pending.Max(a => a.FirstSeenAt));
     }
 
-    /// <summary>Records that earlier checks have been matched against every address first seen up to this time.</summary>
+    /// <summary>Records that the earlier checks involving any address first seen up to this time have been found and marked.</summary>
     public async Task AcknowledgeAsync(DateTimeOffset through, CancellationToken cancellationToken)
     {
-        SanctionsList? state = await database.SanctionsLists.FirstOrDefaultAsync(l => l.Name == source.Name, cancellationToken);
-        if (state is not null && (state.RecheckedThrough is not { } done || done < through))
+        // The row is also written by every load; when one gets in between, read it again and write again.
+        for (int attempt = 1; ; attempt++)
         {
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            IFtDbContext own = scope.ServiceProvider.GetRequiredService<IFtDbContext>();
+            SanctionsList? state = await own.SanctionsLists.FirstOrDefaultAsync(l => l.Name == source.Name, cancellationToken);
+            if (state is null || (state.RecheckedThrough is { } done && done >= through))
+            {
+                return;
+            }
+
             state.RecheckedThrough = through;
-            await database.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await own.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5) { }
         }
-    }
-
-    private async Task RecordAttemptAsync(string? error, int? addresses, CancellationToken cancellationToken)
-    {
-        DateTimeOffset now = clock.GetUtcNow();
-        SanctionsList? state = await database.SanctionsLists.FirstOrDefaultAsync(l => l.Name == source.Name, cancellationToken);
-        if (state is null)
-        {
-            state = new SanctionsList { Name = source.Name };
-            database.SanctionsLists.Add(state);
-        }
-
-        state.AttemptedAt = now;
-        state.Error = error is { Length: > 500 } ? error[..500] : error;
-        if (error is null)
-        {
-            state.LoadedAt = now;
-            state.Addresses = addresses ?? state.Addresses;
-        }
-
-        await database.SaveChangesAsync(cancellationToken);
     }
 }
 
@@ -186,26 +210,23 @@ public sealed class SanctionsListStore(IFtDbContext database, ISanctionsListSour
 /// Runs again the stored checks that involve an address listed since they were made. What is still to do is read from
 /// the database every time, so it does not matter which process loaded the list or whether an earlier run was cut short.
 /// </summary>
-public sealed class ListChangeRescreening(SanctionsListStore lists, ScreeningService screening, TimeProvider clock)
+public sealed class ListChangeRescreening(SanctionsListStore lists, ScreeningService screening)
 {
-    /// <summary>A check that cannot be run again is tried for this long. After that it stays "could not screen" on the screen and the newer listings are not held up behind it.</summary>
-    public static readonly TimeSpan TryFor = TimeSpan.FromDays(3);
-
-    /// <returns>How many addresses were new, how many checks were run again, and how many of those could not be; null when nothing waited.</returns>
+    /// <returns>How many addresses were newly listed, how many checks were run again, and how many of those could not be and wait; null when there was nothing to do.</returns>
     public async Task<(int Addresses, int Again, int Failed)?> RunAsync(CancellationToken cancellationToken)
     {
-        if (await lists.PendingAsync(cancellationToken) is not { } pending)
+        int addresses = 0;
+        if (await lists.PendingAsync(cancellationToken) is { } pending)
         {
-            return null;
-        }
-
-        (int again, int failed) = await screening.RecheckNewlyListedAsync(pending.Keys, cancellationToken);
-        if (failed == 0 || clock.GetUtcNow() - pending.Through > TryFor)
-        {
+            // Finding the checks is all that has to happen before these addresses count as dealt with: it needs no
+            // outside system, and each check then waits on its own.
+            addresses = pending.Keys.Count;
+            await screening.MarkForRescreeningAsync(pending.Keys, cancellationToken);
             await lists.AcknowledgeAsync(pending.Through, cancellationToken);
         }
 
-        return (pending.Keys.Count, again, failed);
+        (int again, int failed) = await screening.RescreenDueAsync(cancellationToken);
+        return addresses == 0 && again == 0 ? null : (addresses, again, failed);
     }
 }
 
@@ -269,9 +290,10 @@ public sealed class SanctionsListScreening(IFtDbContext database, SanctionsListS
         if (findings.Count == 0 && !transfer.Complete)
         {
             // Nothing found among the addresses that were read says nothing about the ones that were not.
-            throw new ScreeningException(
-                $"{transfer.Unread ?? "This transfer touches more addresses than are read."} None of the {parties.Count} addresses that were read is listed, but it cannot be screened completely."
-            );
+            throw new ScreeningException($"{transfer.Unread ?? "This transfer touches more addresses than are read."} None of the {parties.Count} addresses that were read is listed, but it cannot be screened completely.")
+            {
+                Parties = parties,
+            };
         }
 
         string summary =

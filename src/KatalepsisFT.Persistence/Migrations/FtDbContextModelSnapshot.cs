@@ -2106,6 +2106,12 @@ namespace KatalepsisFT.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("rechecked_through");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_sanctions_lists");
 
@@ -2236,6 +2242,10 @@ namespace KatalepsisFT.Persistence.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("requested_by");
 
+                    b.Property<DateTimeOffset?>("RescreenSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rescreen_since");
+
                     b.Property<int>("Review")
                         .HasColumnType("integer")
                         .HasColumnName("review");
@@ -2283,6 +2293,10 @@ namespace KatalepsisFT.Persistence.Migrations
 
                     b.HasIndex("ConnectionId")
                         .HasDatabaseName("ix_screening_checks_connection_id");
+
+                    b.HasIndex("RescreenSince")
+                        .HasDatabaseName("ix_screening_checks_rescreen_since")
+                        .HasFilter("rescreen_since IS NOT NULL");
 
                     b.HasIndex("FundId", "RequestedAt")
                         .HasDatabaseName("ix_screening_checks_fund_id_requested_at");
