@@ -63,6 +63,7 @@ services.AddScoped<KatalepsisFT.Application.Risk.VenueExposureService>();
 services.AddScoped<AlertEvaluator>();
 services.AddScoped<KatalepsisFT.Application.Live.IntradayService>();
 services.AddSingleton(TimeProvider.System);
+KatalepsisFT.Orbit.DependencyInjection.AddRiaPlatform(services, configuration);
 // Every service is checked when the job starts, whatever the job: a registration that is missing must stop the
 // build's own run of this program, not the release it would otherwise break half way through.
 await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
@@ -111,6 +112,8 @@ Console.WriteLine(outcome switch
     _ => "No account exists and INITIAL_ADMIN_EMAIL / INITIAL_ADMIN_PASSWORD are not both set; no account was created.",
 });
 
+await RunOrbitAsync(scope.ServiceProvider, configuration);
+
 if (command == "deploy")
 {
     try
@@ -125,6 +128,30 @@ if (command == "deploy")
 }
 
 return 0;
+
+// Orbit keeps its own tables and migration history. With ORBIT_ENABLED off nothing is touched. A failure here is
+// reported and does not stop the release: Orbit then answers with errors while everything else runs.
+static async Task RunOrbitAsync(IServiceProvider services, IConfiguration configuration)
+{
+    if (!KatalepsisFT.Orbit.RiaPlatformOptions.From(configuration).Enabled)
+    {
+        return;
+    }
+
+    try
+    {
+        KatalepsisFT.Orbit.Persistence.RiaDbContext orbit = services.GetRequiredService<KatalepsisFT.Orbit.Persistence.RiaDbContext>();
+        List<string> pending = (await orbit.Database.GetPendingMigrationsAsync()).ToList();
+        await orbit.Database.MigrateAsync();
+        Console.WriteLine(pending.Count == 0 ? "Orbit: schema already up to date." : $"Orbit: applied {pending.Count} migration(s): {string.Join(", ", pending)}");
+        KatalepsisFT.Orbit.Features.Common.DemoResultDto seeded = await services.GetRequiredService<KatalepsisFT.Orbit.Demo.DemoSeeder>().SeedAsync(DateTime.UtcNow.Date, 0, CancellationToken.None);
+        Console.WriteLine($"Orbit: example data holds {seeded.Firms} firm(s), {seeded.Accounts} account(s) and {seeded.Models} model(s).");
+    }
+    catch (Exception e) when (e is Npgsql.NpgsqlException or DbUpdateException or InvalidOperationException)
+    {
+        Console.WriteLine($"Orbit: not brought up to date: {e.Message}");
+    }
+}
 
 static async Task RunDemoAsync(IServiceProvider services)
 {

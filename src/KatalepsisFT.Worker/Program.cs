@@ -83,6 +83,9 @@ if (hasPostgres && group.ToLowerInvariant() is WorkerGroups.Core)
     builder.Services.AddScoped<KatalepsisFT.Application.Reports.ReportService>();
     builder.Services.AddScoped<KatalepsisFT.Application.Reports.ReportScheduleService>();
     builder.Services.AddHostedService<ReportWorker>();
+    // Orbit's paper executor, valuations and backtests. Nothing is started unless ORBIT_ENABLED is true.
+    KatalepsisFT.Orbit.DependencyInjection.AddRiaPlatform(builder.Services, builder.Configuration);
+    KatalepsisFT.Orbit.DependencyInjection.AddRiaWorker(builder.Services, builder.Configuration);
 }
 
 // The execution service: market data, the order engine and the trading-key vault. Nothing else holds EXEC_MASTER_KEY.
