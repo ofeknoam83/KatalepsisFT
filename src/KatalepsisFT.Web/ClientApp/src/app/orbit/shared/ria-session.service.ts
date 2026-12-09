@@ -8,6 +8,7 @@ import { NzNotificationService } from 'ng-zorro-antd/notification';
 import { messageFromBody } from './error-text';
 import { RiaApiService } from '../api/ria-api.service';
 import { PlatformStatus } from '../models/ria.models';
+import { peopleNames } from './ria-format';
 
 export type RiaAvailability =
   'checking' | 'ready' | 'disabled' | 'unavailable' | 'databaseNotReady';
@@ -34,11 +35,14 @@ export class RiaSessionService {
   /** The user id as the Orbit API knows it, taken from the status call (the session carries none). */
   public readonly userId = signal<number | null>(null);
 
+  private _peopleLoaded: boolean = false;
+
   /** Asks the API whether the module is enabled and its database is ready. */
   public check(): void {
     this.availability.set('checking');
     this._api.status().subscribe({
       next: (status: PlatformStatus) => {
+        this.loadPeople();
         this.userId.set(typeof status.userId === 'number' ? status.userId : null);
         this.availability.set(
           !status.enabled ? 'disabled' : status.databaseReady ? 'ready' : 'databaseNotReady',
@@ -80,5 +84,18 @@ export class RiaSessionService {
     }
     // network or auth problems: let pages load and report their own errors
     return 'ready';
+  }
+
+  /** Once per session; if it fails the screens fall back to "user #n". */
+  private loadPeople(): void {
+    if (this._peopleLoaded) {
+      return;
+    }
+    this._peopleLoaded = true;
+    this._api.people().subscribe({
+      next: (people: { id: number; name: string }[]) =>
+        peopleNames.set(new Map<number, string>(people.map((p) => [p.id, p.name]))),
+      error: () => (this._peopleLoaded = false),
+    });
   }
 }

@@ -10,7 +10,7 @@ Written 9 December 2026. Figures in the screenshots move with the market: read t
 
 > "An adviser runs every client's digital assets from one place: each client in their own account, on a model
 > the firm approved, with their own rules and their own tax lots. Orbit keeps each account on target, shows
-> what can be harvested for tax, and nothing trades without a second look."
+> what can be harvested for tax, and nothing trades until it has been approved."
 
 Two comparisons the audience will have in mind, and where each is answered:
 
@@ -21,7 +21,8 @@ Two comparisons the audience will have in mind, and where each is answered:
 
 ## Before the meeting
 
-- Sign in with your own account (Admin, or Trader with an Admin beside you for nothing: one person can approve).
+- Sign in with your own account, as an Admin or a Trader. One approval starts a proposal, and the person who
+  generated it may give it; if asked, say so, and that the fund side requires a second person for real money.
 - Open **Orbit → Overview**. Check the header says **Execution worker online**. If it does not, proposals
   will wait instead of filling: present steps 1 to 4 and 7 and say trading is paused.
 - Decide which accounts you will use, and do not touch them before the meeting. Suggested:
@@ -31,7 +32,8 @@ Two comparisons the audience will have in mind, and where each is answered:
   **Marchetti Joint Account** for harvesting. A rehearsal changes an account for good; that is why you
   rehearse elsewhere.
 - To start over completely, an Admin uses **Overview → More → Remove example data**, then **Load example
-  data**. Loading takes a minute or two and reads real prices; do it well before the meeting, not during it.
+  data**. Loading takes up to a minute or two and reads real prices; if they cannot be read it says so and
+  loads nothing. Do it well before the meeting, not during it.
 
 ## Run of show
 
@@ -91,7 +93,8 @@ Say plainly: "Backtests are hypothetical. Membership before today uses today's r
 Say: "This client follows that index, in their own account, holding the coins themselves. Their board does
 not want privacy coins, and does not want more than a fifth in bitcoin."
 
-Do: click **Privacy coins**. Under **Largest weight** add **BTC** at **20**. Let the table settle.
+Do: click **Privacy coins**. Under **Largest weight** click **Add a limit**, choose **BTC** and type **20**.
+Let the table settle.
 
 Say: "The index is rebuilt for them as I type. The excluded asset leaves, the next one in rank comes in, and
 the rest is reweighted. Their account now differs from the published index by this much, and we expect it to
@@ -101,6 +104,9 @@ Point at: **Active share** and **Tracking error**; the **Excluded**, **Max 20%**
 
 Do: **Save rules**. The card now says the holdings are outside the band. Click **Generate a rebalance
 proposal**.
+
+Note: the published index is rebuilt once a month; a change of a client's rules rebuilds that client's index
+at once.
 
 ### 5. Checked, approved, filled
 
@@ -130,6 +136,9 @@ Say: "A harvest is a proposal like any other. It sells the lots at a loss and bu
 once, so the client stays on their model and keeps the loss. Same checks, same approval."
 
 Do: **Approve**. When it completes, point at **Realised loss** on the Harvest card.
+
+Note: one order cannot be larger than the account's cap, so a very large position is harvested in more than
+one go; the card shows what this proposal realises.
 
 Say plainly: "These are planning figures, not tax advice. Buying back at once relies on the wash-sale rule not
 covering directly held digital assets; if that changes, the buy-back waits, and that is one setting."

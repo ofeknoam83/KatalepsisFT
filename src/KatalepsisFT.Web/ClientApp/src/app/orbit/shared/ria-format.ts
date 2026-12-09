@@ -1,4 +1,5 @@
 // Copied from Katalepsis Rest/ClientApp/src/app/ria/shared/ria-format.ts at commit 9847e4f.
+import { WritableSignal, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { utc } from '../shared/utc';
 import {
@@ -85,7 +86,12 @@ export function words(value: string | null | undefined): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 }
 
-/** Who an id in the API stands for: the built-in ids have names, other ids stay as numbers. */
+/** Names of the people the API knows, by id; filled once per session by the Orbit shell (see RiaSessionService). */
+export const peopleNames: WritableSignal<ReadonlyMap<number, string>> = signal<
+  ReadonlyMap<number, string>
+>(new Map<number, string>());
+
+/** Who an id in the API stands for: built-in ids and known people have names, other ids stay as numbers. */
 export function userLabel(id: number | null | undefined): string {
   switch (id) {
     case 0:
@@ -95,7 +101,7 @@ export function userLabel(id: number | null | undefined): string {
     case -2:
       return 'Example checker';
     default:
-      return `user #${id}`;
+      return (id !== null && id !== undefined ? peopleNames().get(id) : undefined) ?? `user #${id}`;
   }
 }
 

@@ -344,4 +344,9 @@ export class RiaApiService {
       params: firmId ? { firmId } : {},
     });
   }
+
+  /** Names of the people behind the user ids that appear in approvals and audit lines. */
+  people(): Observable<{ id: number; name: string }[]> {
+    return this._http.get<{ id: number; name: string }[]>(`${this.basePath}/people`);
+  }
 }

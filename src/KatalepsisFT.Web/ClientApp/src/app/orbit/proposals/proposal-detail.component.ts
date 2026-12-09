@@ -1080,7 +1080,14 @@ export class ProposalDetailComponent implements OnInit {
     const cap: PreTradeCheckResult | undefined = p?.checks.find(
       (c) => c.code.toLowerCase() === 'max_order',
     );
-    return cap ? cap.detail : `of ${p?.orders.length ?? 0} orders`;
+    return cap ? this.moneyIn(cap.detail) : `of ${p?.orders.length ?? 0} orders`;
+  }
+
+  /** The backend's check text carries bare amounts ("at most 1212500 USD"): show them as money. */
+  private moneyIn(text: string): string {
+    return text.replace(/(\d+(?:\.\d+)?) USD/g, (_m: string, amount: string) =>
+      usd(Number(amount)),
+    );
   }
 
   public checksHint(): string {

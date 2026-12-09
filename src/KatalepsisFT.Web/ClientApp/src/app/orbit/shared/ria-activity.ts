@@ -47,6 +47,10 @@ export function activityTitle(event: AuditEvent): string {
       return `Resumed: ${text(p, 'reason')}`;
     case 'LiveSwitchRequested':
       return `Live switch requested by ${text(p, 'requestedBy') || 'a user'}`;
+    case 'DirectIndexRulesChanged':
+      return 'Index rules changed';
+    case 'TaxSettingsChanged':
+      return 'Tax settings changed';
     case 'AccountCreated':
       return 'Account created';
     case 'FirmCreated':
