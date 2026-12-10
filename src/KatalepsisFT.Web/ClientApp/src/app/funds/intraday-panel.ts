@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { combineLatest } from 'rxjs';
 import { LiveService } from '../core/live.service';
@@ -8,8 +8,8 @@ import { RiaChartComponent, RiaChartSeries } from '../shared/ria-chart.component
 import { FundsApi } from './funds.api';
 
 /**
- * The fund's NAV over the last hour in ten-second steps, or over the last 24 hours in five-minute steps. Shows nothing
- * for a fund that is not read from venues.
+ * The fund's NAV over the last 24 hours in five-minute steps, or over the last hour in ten-second steps. It opens on
+ * the last 24 hours. Shows nothing for a fund that is not read from venues.
  */
 @Component({
   selector: 'app-intraday-panel',
@@ -23,8 +23,8 @@ import { FundsApi } from './funds.api';
             {{ hours() === 1 ? 'Last hour' : 'Last 24 hours' }}
             <span class="hint">NAV every {{ hours() === 1 ? '10 seconds' : 'five minutes' }}, UTC · now {{ d.navUsd[d.navUsd.length - 1] | usd: 2 }}, <span [class]="change() | tone">{{ change() | pct: 2 }}</span> over the period shown</span>
             <span class="window" data-testid="intraday-window">
-              <button type="button" [class.on]="hours() === 1" (click)="hours.set(1)">1H</button>
-              <button type="button" [class.on]="hours() === 24" (click)="hours.set(24)">24H</button>
+              <button type="button" [class.on]="hours() === 1" (click)="chosen.set(1)">1H</button>
+              <button type="button" [class.on]="hours() === 24" (click)="chosen.set(24)">24H</button>
             </span>
           </h3>
           <app-ria-chart [labels]="labels()" [series]="series()" yFormat="usd" [height]="180" [ariaLabel]="hours() === 1 ? 'Net asset value over the last hour' : 'Net asset value over the last 24 hours'" testId="intraday-chart" />
@@ -44,8 +44,14 @@ export class IntradayPanel {
 
   readonly fundId = input.required<number>();
 
-  /** How far back the chart looks. An hour is drawn from ten-second samples, a day from five-minute ones. */
-  protected readonly hours = signal<1 | 24>(1);
+  /** What the reader picked; nothing until they pick. */
+  protected readonly chosen = signal<1 | 24 | null>(null);
+
+  /** A fund read for less than ten minutes has no two five-minute samples yet, so its first chart is the last hour. */
+  private readonly tooNewForADay = signal(false);
+
+  /** How far back the chart looks: 24 hours unless the reader picked otherwise. An hour is drawn from ten-second samples, a day from five-minute ones. */
+  protected readonly hours = computed<1 | 24>(() => this.chosen() ?? (this.tooNewForADay() ? 1 : 24));
 
   /** Counts up every ten seconds, so the last hour gains its newest point as it is kept. */
   private readonly beat = signal(0);
@@ -53,6 +59,12 @@ export class IntradayPanel {
   constructor() {
     const timer = setInterval(() => this.beat.update((b) => b + 1), 10_000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    effect(() => {
+      const answer = this.data();
+      if (this.chosen() === null && this.hours() === 24 && answer !== null && answer !== undefined && answer.times.length < 2) {
+        this.tooNewForADay.set(true);
+      }
+    });
   }
 
   protected readonly data = keptData(
