@@ -111,30 +111,29 @@ const STATE_COLOR = { Live: 'green', Failed: 'red', Pending: 'blue', Disabled: '
           <p style="color:var(--kft-text-3);font-size:12px;margin:10px 0 0">The two values should be close. A red figure means they differ by more than 1%, so part of the account is not being read.</p>
         </div>
 
-        <nz-modal [nzVisible]="adding()" nzTitle="Add a read-only key or a wallet address" nzOkText="Check and save" [nzOkLoading]="saving()" [nzOkDisabled]="form.invalid || incomplete()" (nzOnOk)="submit()" (nzOnCancel)="adding.set(false)">
+        <nz-modal [nzVisible]="adding()" [nzWidth]="640" nzTitle="Add a read-only key or a wallet address" nzOkText="Check and save" [nzOkLoading]="saving()" [nzOkDisabled]="form.invalid || incomplete()" (nzOnOk)="submit()" (nzOnCancel)="adding.set(false)">
           <ng-container *nzModalContent>
             <form nz-form nzLayout="vertical" [formGroup]="form" autocomplete="off">
               @if (formError(); as message) {
                 <nz-alert nzType="error" [nzMessage]="message" nzShowIcon style="display:block;margin-bottom:14px" />
               }
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-                <nz-form-item>
-                  <nz-form-label>Manager</nz-form-label>
-                  <nz-select formControlName="managerId" data-testid="key-manager">
-                    @for (m of c.managers; track m.id) {
-                      <nz-option [nzValue]="m.id" [nzLabel]="m.name + ' · ' + m.sleeve" />
-                    }
-                  </nz-select>
-                </nz-form-item>
-                <nz-form-item>
-                  <nz-form-label>Venue</nz-form-label>
-                  <nz-select formControlName="venue" data-testid="key-venue">
-                    @for (v of c.venues; track v.venue) {
-                      <nz-option [nzValue]="v.venue" [nzLabel]="v.name" />
-                    }
-                  </nz-select>
-                </nz-form-item>
-              </div>
+              <nz-form-item>
+                <nz-form-label>Manager</nz-form-label>
+                <nz-select formControlName="managerId" style="width:100%" data-testid="key-manager">
+                  @for (m of c.managers; track m.id) {
+                    <nz-option [nzValue]="m.id" [nzLabel]="m.name + ' · ' + m.sleeve" />
+                  }
+                </nz-select>
+              </nz-form-item>
+              <nz-form-item>
+                <nz-form-label>Venue</nz-form-label>
+                <!-- The list is as wide as its longest name: a wallet's entry names every chain it reads. -->
+                <nz-select formControlName="venue" style="width:100%" [nzDropdownMatchSelectWidth]="false" nzPlaceHolder="Choose an exchange or a wallet" data-testid="key-venue">
+                  @for (v of c.venues; track v.venue) {
+                    <nz-option [nzValue]="v.venue" [nzLabel]="v.name" />
+                  }
+                </nz-select>
+              </nz-form-item>
               <nz-form-item><nz-form-label>Label</nz-form-label><input nz-input formControlName="label" placeholder="Main account" maxlength="100" /></nz-form-item>
               @if (usesAddress()) {
                 <nz-form-item><nz-form-label>Wallet address</nz-form-label><input nz-input formControlName="apiKey" autocomplete="off" placeholder="Paste the address" data-testid="key-api-key" /></nz-form-item>
