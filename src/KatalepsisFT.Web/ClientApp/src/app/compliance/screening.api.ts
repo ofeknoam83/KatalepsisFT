@@ -35,4 +35,9 @@ export class ScreeningApi {
   escalate(id: number, note: string | null): Observable<ScreeningCheck> {
     return this.http.post<ScreeningCheck>(`/api/screenings/${id}/escalate`, { note });
   }
+
+  /** Deletes a check and its history. A connected wallet's own check is refused. */
+  remove(id: number): Observable<void> {
+    return this.http.delete<void>(`/api/screenings/${id}`);
+  }
 }

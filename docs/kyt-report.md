@@ -23,6 +23,7 @@ Written 8 December 2026 for branch `claude/blissful-gauss-a2hixt`. The plan this
 | Paste an address or a transaction hash and get an answer in seconds | Fund → Compliance, the check box | Admin |
 | See every connected wallet's result, checked when it was connected and daily since | Fund → Compliance; Fund → Connections, under each address | Everyone |
 | Review a flagged check: assign, comment, clear with a reason, escalate | Fund → Compliance, open the row | Admin |
+| Delete a check made by mistake or to try the screen, with its history. The audit trail keeps a line of what it was. A connected wallet's own check cannot be deleted | Fund → Compliance, open the row | Admin |
 | See the alert a flag raised, and that it closed on the decision | Alerts | Everyone |
 | See who ran which check and who decided what | Audit trail | Admin |
 

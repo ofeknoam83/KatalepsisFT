@@ -556,6 +556,40 @@ public sealed class ScreeningService(
     public Task<AlertChange<ScreeningCheckDto>> EscalateAsync(long checkId, Actor actor, string? note, CancellationToken cancellationToken) =>
         DecideAsync(checkId, actor, ReviewState.Escalated, ScreeningActionKind.Escalated, note, cancellationToken);
 
+    public const string WalletCheckStays = "This is the check of a connected wallet. It is run again every day while the wallet is connected, so it cannot be deleted; remove the wallet's connection first.";
+
+    /// <summary>
+    /// Removes a check and its history: one made by mistake, or to try the screen. The answer is the check as it was,
+    /// which the caller writes into the audit trail; that line is what remains of it. A connected wallet's own check
+    /// stays, because it is that wallet's standing and would be made again within the day. A flag that still waited
+    /// for review stops counting, so its alert follows.
+    /// </summary>
+    public async Task<AlertChange<ScreeningCheckDto>> DeleteAsync(long checkId, CancellationToken cancellationToken)
+    {
+        ScreeningCheck? check = await database.ScreeningChecks.Include(c => c.Actions).FirstOrDefaultAsync(c => c.Id == checkId, cancellationToken);
+        if (check is null)
+        {
+            return AlertChange<ScreeningCheckDto>.NotFound;
+        }
+
+        if (check.Automatic && check.ConnectionId is not null)
+        {
+            return AlertChange<ScreeningCheckDto>.Refused(WalletCheckStays);
+        }
+
+        bool waited = check.WaitsForReview;
+        ScreeningCheckDto removed = Dto(check);
+        database.ScreeningChecks.Remove(check);
+        // Decided or run again by someone else since it was read: what would be deleted is no longer what was seen.
+        if (!await SaveUnlessChangedAsync(cancellationToken))
+        {
+            return AlertChange<ScreeningCheckDto>.Refused(ChangedMeanwhile);
+        }
+
+        await AfterChangeAsync(check.FundId, waited, cancellationToken);
+        return new AlertChange<ScreeningCheckDto>(removed, null);
+    }
+
     private Task<AlertChange<ScreeningCheckDto>> DecideAsync(long checkId, Actor actor, ReviewState decision, ScreeningActionKind kind, string? note, CancellationToken cancellationToken) =>
         ChangeAsync(
             checkId,
