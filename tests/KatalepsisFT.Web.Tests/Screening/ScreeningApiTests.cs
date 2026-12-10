@@ -425,6 +425,103 @@ public class ScreeningApiTests(TestDatabase database) : IClassFixture<TestDataba
         noComment.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task AnAdmin_CanDeleteACheck_WithItsHistory_AndTheAuditTrailKeepsWhatItWas()
+    {
+        (int fundId, _) = await NewFundAsync();
+        ScreeningCheckDto kept = await CheckAsync(fundId, Clean);
+        ScreeningCheckDto flagged = await CheckAsync(fundId, Lazarus);
+        await ActAsync(flagged.Id, "comment", new NoteRequest("Typed in to try the screen."));
+        await ActAsync(flagged.Id, "clear", new NoteRequest("A test."));
+
+        HttpResponseMessage deleted = await _admin.DeleteAsync($"/api/screenings/{flagged.Id}");
+        HttpResponseMessage twice = await _admin.DeleteAsync($"/api/screenings/{flagged.Id}");
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+        AuditListDto audit = await Get<AuditListDto>($"/api/audit?fundId={fundId}");
+
+        deleted.StatusCode.Should().Be(HttpStatusCode.NoContent, await deleted.Content.ReadAsStringAsync());
+        twice.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        page.Counts.Should().Be(new ScreeningCountsDto(1, 0, 0, 0));
+        page.Checks.Should().ContainSingle().Which.Id.Should().Be(kept.Id);
+        using (IServiceScope scope = _app!.Services.CreateScope())
+        {
+            FtDbContext stored = scope.ServiceProvider.GetRequiredService<FtDbContext>();
+            (await stored.ScreeningChecks.AnyAsync(c => c.Id == flagged.Id)).Should().BeFalse();
+            (await stored.ScreeningActions.AnyAsync(a => a.CheckId == flagged.Id)).Should().BeFalse("the history of a deleted check goes with it");
+            (await stored.ScreeningActions.AnyAsync(a => a.CheckId == kept.Id)).Should().BeTrue();
+        }
+
+        AuditEntryDto line = audit.Entries.Single(e => e.Action == "Screening check deleted");
+        line.Subject.Should().Be($"Screening check {flagged.Id}: address {Lazarus}");
+        line.Detail.Should().StartWith("Was flagged, cleared by Test User: Listed by OFAC: LAZARUS GROUP (programme DPRK3). Checked ").And.EndWith(" UTC, asked for by Test User.");
+    }
+
+    [Fact]
+    public async Task DeletingAFlagThatWaitsForReview_TakesItOutOfTheAlert_AndTheAuditTrailSaysItWasNotReviewed()
+    {
+        (int fundId, _) = await NewFundAsync();
+        ScreeningCheckDto first = await CheckAsync(fundId, Lazarus);
+        ScreeningCheckDto second = await CheckAsync(fundId, ListedBitcoin);
+        ScreeningCheckDto clear = await CheckAsync(fundId, Clean);
+        List<AlertDto> before = await ScreeningAlertsAsync(fundId);
+
+        HttpStatusCode firstGone = (await _admin.DeleteAsync($"/api/screenings/{first.Id}")).StatusCode;
+        List<AlertDto> afterOne = await ScreeningAlertsAsync(fundId);
+        HttpStatusCode clearGone = (await _admin.DeleteAsync($"/api/screenings/{clear.Id}")).StatusCode;
+        List<AlertDto> afterTheClearOne = await ScreeningAlertsAsync(fundId);
+        HttpStatusCode secondGone = (await _admin.DeleteAsync($"/api/screenings/{second.Id}")).StatusCode;
+        List<AlertDto> afterBoth = await ScreeningAlertsAsync(fundId);
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+        AuditListDto audit = await Get<AuditListDto>($"/api/audit?fundId={fundId}");
+
+        before.Should().ContainSingle().Which.Value.Should().Be(2m);
+        new[] { firstGone, clearGone, secondGone }.Should().OnlyContain(status => status == HttpStatusCode.NoContent);
+        afterOne.Should().ContainSingle().Which.Value.Should().Be(1m);
+        afterTheClearOne.Should().ContainSingle().Which.Value.Should().Be(1m);
+        afterBoth.Should().BeEmpty();
+        page.Counts.Should().Be(new ScreeningCountsDto(0, 0, 0, 0));
+        page.Checks.Should().BeEmpty();
+        List<AuditEntryDto> lines = audit.Entries.Where(e => e.Action == "Screening check deleted").ToList();
+        lines.Should().HaveCount(3);
+        lines.Single(e => e.Subject == $"Screening check {first.Id}: address {Lazarus}").Detail.Should().StartWith("Was flagged, not yet reviewed: Listed by OFAC: LAZARUS GROUP");
+        lines.Single(e => e.Subject == $"Screening check {clear.Id}: address {Clean}").Detail.Should().StartWith("Was clear: ");
+    }
+
+    [Fact]
+    public async Task OnlyAnAdminDeletes_AndAConnectedWalletsCheckStaysUntilTheWalletIsRemoved()
+    {
+        (int fundId, int managerId) = await NewFundAsync();
+        ScreeningCheckDto typed = await CheckAsync(fundId, Clean);
+        ConnectionDto wallet = await AddWalletAsync(managerId, Lazarus);
+        long walletCheck = (await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings")).Checks.Single(c => c.ConnectionId == wallet.Id).Id;
+        HttpClient viewer = await SignInAsync(Roles.Viewer);
+        HttpClient trader = await SignInAsync(Roles.Trader);
+
+        HttpStatusCode byViewer = (await viewer.DeleteAsync($"/api/screenings/{typed.Id}")).StatusCode;
+        HttpStatusCode byTrader = (await trader.DeleteAsync($"/api/screenings/{typed.Id}")).StatusCode;
+        HttpStatusCode unknown = (await _admin.DeleteAsync("/api/screenings/999999999")).StatusCode;
+        HttpResponseMessage whileConnected = await _admin.DeleteAsync($"/api/screenings/{walletCheck}");
+        ScreeningPageDto untouched = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+        List<AlertDto> alertWhileConnected = await ScreeningAlertsAsync(fundId);
+        HttpResponseMessage disconnected = await _admin.DeleteAsync($"/api/connections/{wallet.Id}");
+        HttpStatusCode afterDisconnecting = (await _admin.DeleteAsync($"/api/screenings/{walletCheck}")).StatusCode;
+        ScreeningPageDto page = await Get<ScreeningPageDto>($"/api/funds/{fundId}/screenings");
+        AuditListDto audit = await Get<AuditListDto>($"/api/audit?fundId={fundId}");
+
+        byViewer.Should().Be(HttpStatusCode.Forbidden);
+        byTrader.Should().Be(HttpStatusCode.Forbidden);
+        unknown.Should().Be(HttpStatusCode.NotFound);
+        whileConnected.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await whileConnected.Content.ReadFromJsonAsync<ErrorResponse>(Json))!.Message.Should().Be(ScreeningService.WalletCheckStays);
+        untouched.Checks.Select(c => c.Id).Should().BeEquivalentTo([typed.Id, walletCheck]);
+        alertWhileConnected.Should().ContainSingle();
+        disconnected.IsSuccessStatusCode.Should().BeTrue(await disconnected.Content.ReadAsStringAsync());
+        afterDisconnecting.Should().Be(HttpStatusCode.NoContent);
+        page.Checks.Should().ContainSingle().Which.Id.Should().Be(typed.Id);
+        (await ScreeningAlertsAsync(fundId)).Should().BeEmpty();
+        audit.Entries.Where(e => e.Action == "Screening check deleted").Should().ContainSingle().Which.Detail.Should().Contain("made automatically");
+    }
+
     private async Task<ConnectionDto> AddWalletAsync(int managerId, string address)
     {
         Wallet.SnapshotsByKey[address] = new VenueSnapshot(DateTimeOffset.UtcNow, [new VenuePosition(InstrumentType.Cash, "USDC", 1_000m, 1m)], 1_000m);

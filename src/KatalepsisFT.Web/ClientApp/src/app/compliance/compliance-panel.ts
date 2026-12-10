@@ -6,6 +6,7 @@ import { Store } from '@ngxs/store';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzInputModule } from 'ng-zorro-antd/input';
+import { NzPopconfirmModule } from 'ng-zorro-antd/popconfirm';
 import { NzSegmentedModule } from 'ng-zorro-antd/segmented';
 import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
@@ -37,7 +38,7 @@ const ACTION_TEXT: Record<ScreeningAction['kind'], string> = {
  */
 @Component({
   selector: 'app-compliance-panel',
-  imports: [DatePipe, DecimalPipe, FormsModule, NzAlertModule, NzButtonModule, NzInputModule, NzSegmentedModule, NzSelectModule, NzSpinModule, NzTableModule, NzTagModule],
+  imports: [DatePipe, DecimalPipe, FormsModule, NzAlertModule, NzButtonModule, NzInputModule, NzPopconfirmModule, NzSegmentedModule, NzSelectModule, NzSpinModule, NzTableModule, NzTagModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as message) {
@@ -201,6 +202,22 @@ const ACTION_TEXT: Record<ScreeningAction['kind'], string> = {
                           <button nz-button nzSize="small" nzDanger (click)="act(api.escalate(row.id, note().trim() || null), true)" data-testid="screening-escalate">Escalate</button>
                         }
                         <button nz-button nzSize="small" [nzLoading]="busy()" (click)="act(api.again(row.id))">Check again</button>
+                        @if (!(row.automatic && row.connectionId !== null)) {
+                          <button
+                            nz-button
+                            nzSize="small"
+                            nzDanger
+                            nz-popconfirm
+                            [nzPopconfirmTitle]="waits(row) ? 'Delete this check? Its flag has not been reviewed, and it will stop counting towards the alert. The audit trail keeps a line of what it was.' : 'Delete this check and its history? The audit trail keeps a line of what it was.'"
+                            nzOkText="Delete"
+                            [nzPopconfirmOverlayStyle]="{ maxWidth: '420px' }"
+                            nzOkDanger
+                            (nzOnConfirm)="remove(row)"
+                            data-testid="screening-delete"
+                          >
+                            Delete
+                          </button>
+                        }
                       </div>
                       @if (row.state === 'Flagged') {
                         <div class="assign">
@@ -478,6 +495,28 @@ export class CompliancePanel {
       error: (e: { error?: { message?: string } }) => {
         this.busy.set(false);
         this.refused.set(e.error?.message ?? 'The check could not be run. Try again.');
+      },
+    });
+  }
+
+  /** Deletes a check; its row closes, and the answer shown above the list goes with it if it was this one. */
+  protected remove(check: ScreeningCheck): void {
+    this.error.set(null);
+    this.busy.set(true);
+    this.api.remove(check.id).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.expanded.set(null);
+        this.note.set('');
+        if (this.latest()?.id === check.id) {
+          this.latest.set(null);
+        }
+
+        this.version.update((v) => v + 1);
+      },
+      error: (e: { error?: { message?: string } }) => {
+        this.busy.set(false);
+        this.error.set(e.error?.message ?? 'The check could not be deleted. Try again.');
       },
     });
   }

@@ -55,6 +55,9 @@ public sealed class AuditFilter(AuditLog audit, ILogger<AuditFilter> logger) : I
     /// <summary>Where an action puts the name of what it changed, for the entry's "to what".</summary>
     public const string SubjectItem = "audit.subject";
 
+    /// <summary>Where an action that takes no request body puts the entry's detail: what was removed, as it stood.</summary>
+    public const string DetailItem = "audit.detail";
+
     /// <summary>Never written down, whatever the request.</summary>
     private static readonly HashSet<string> Secret = new(StringComparer.OrdinalIgnoreCase) { "apiSecret", "passphrase", "password", "currentPassword", "newPassword" };
 
@@ -99,7 +102,7 @@ public sealed class AuditFilter(AuditLog audit, ILogger<AuditFilter> logger) : I
                 target = new AuditTarget(null, null, named);
             }
 
-            await audit.RecordAsync(context.HttpContext.User.Identity?.Name ?? "Unknown", mark.Action, target, Describe(body), cancellationToken);
+            await audit.RecordAsync(context.HttpContext.User.Identity?.Name ?? "Unknown", mark.Action, target, Describe(body) ?? context.HttpContext.Items[DetailItem] as string, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

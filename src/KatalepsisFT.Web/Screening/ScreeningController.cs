@@ -6,6 +6,7 @@ using KatalepsisFT.Application.Alerts;
 using KatalepsisFT.Application.Auth;
 using KatalepsisFT.Application.Screening;
 using KatalepsisFT.Domain.Access;
+using KatalepsisFT.Domain.Screening;
 using KatalepsisFT.Persistence.Identity;
 using KatalepsisFT.Web.Audit;
 using Microsoft.AspNetCore.Authorization;
@@ -16,7 +17,7 @@ namespace KatalepsisFT.Web.Screening;
 
 /// <summary>
 /// Checks of addresses and transfers against the screening provider, and the review of what was flagged. Everyone
-/// signed in can read; only an Admin can run a check or decide a review.
+/// signed in can read; only an Admin can run a check, decide a review or delete a check.
 /// </summary>
 [ApiController]
 [Route("api")]
@@ -95,6 +96,43 @@ public sealed class ScreeningController(ScreeningService screening, UserManager<
     [HttpPost("screenings/{id:long}/escalate")]
     public async Task<IActionResult> EscalateAsync(long id, NoteRequest request, CancellationToken cancellationToken) =>
         await InvalidAsync(noteValidator, request, cancellationToken) ?? Result(await screening.EscalateAsync(id, await ActorAsync(), request.Note, cancellationToken));
+
+    /// <summary>
+    /// Deletes a check made by mistake or to try the screen, with its history. The audit trail keeps what it was:
+    /// the result, where its review stood, and who had asked for it.
+    /// </summary>
+    [Authorize(Roles = Roles.Admin)]
+    [Audit("Screening check deleted", Screening = "id")]
+    [HttpDelete("screenings/{id:long}")]
+    public async Task<IActionResult> DeleteAsync(long id, CancellationToken cancellationToken)
+    {
+        AlertChange<ScreeningCheckDto> change = await screening.DeleteAsync(id, cancellationToken);
+        if (change.Value is not { } removed)
+        {
+            return Result(change);
+        }
+
+        HttpContext.Items[AuditFilter.DetailItem] = Describe(removed);
+        return NoContent();
+    }
+
+    /// <summary>A deleted check in one line, for the audit trail.</summary>
+    private static string Describe(ScreeningCheckDto check)
+    {
+        string result = check.State switch
+        {
+            ScreeningState.Flagged => check.Review switch
+            {
+                ReviewState.Cleared => $"flagged, cleared by {check.ReviewedBy}",
+                ReviewState.Escalated => $"flagged, escalated by {check.ReviewedBy}",
+                _ => "flagged, not yet reviewed",
+            },
+            ScreeningState.CouldNotScreen => "could not be screened",
+            _ => "clear",
+        };
+        string asked = check.RequestedBy is null ? "made automatically" : $"asked for by {check.RequestedBy}";
+        return string.Create(CultureInfo.InvariantCulture, $"Was {result}: {check.Summary} Checked {check.CheckedAt.UtcDateTime:yyyy-MM-dd HH:mm} UTC, {asked}.");
+    }
 
     private IActionResult Result(AlertChange<ScreeningCheckDto> change)
     {
