@@ -146,7 +146,13 @@ const CHILD_COLORS = ['#2a78d6', '#e08a00', '#1f9d74', '#8a4fd3', '#c2417a', '#5
               }
             </tbody>
           </nz-table>
-          <p class="note">{{ d.volatility.length > 1 ? 'Share of variance: how much of the swings of ' + d.scope.name + ' each part accounts for, at today\'s weights.' : d.scope.name + ' has no parts under it to share its swings between. Its risk by asset is in the table of assets, under Share of risk.' }}</p>
+          <p class="note">
+            @if (d.volatility.length > 1) {
+              Share of variance: how much of the swings of {{ d.scope.name }} each part accounts for, at today's weights.
+            } @else {
+              {{ d.scope.name }} has no parts under it to share its swings between. Its risk by asset is in the table of assets, under Share of risk.
+            }
+          </p>
         </div>
       </div>
 
