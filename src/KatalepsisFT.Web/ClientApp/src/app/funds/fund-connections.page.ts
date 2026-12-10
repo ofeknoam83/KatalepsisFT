@@ -67,7 +67,7 @@ const STATE_COLOR = { Live: 'green', Failed: 'red', Pending: 'blue', Disabled: '
           </h3>
           <nz-table [nzData]="c.connections" nzTemplateMode [nzShowPagination]="false" nzSize="small" data-testid="connections-table">
             <thead>
-              <tr><th>Manager</th><th>Venue</th><th>Label</th><th>Key or address</th><th>State</th><th>Last read</th><th class="num">Positions</th><th class="num">Value from positions</th><th class="num">Value the venue states</th><th></th></tr>
+              <tr><th>Manager</th><th>Venue</th><th>Label</th><th>Key or address</th><th>State</th><th>Last read</th><th class="num">Positions</th><th class="num" style="white-space:normal;min-width:84px">Value from positions</th><th class="num" style="white-space:normal;min-width:84px">Value the venue states</th><th></th></tr>
             </thead>
             <tbody>
               @for (row of c.connections; track row.id) {
@@ -79,13 +79,13 @@ const STATE_COLOR = { Live: 'green', Failed: 'red', Pending: 'blue', Disabled: '
                   <td>
                     <nz-tag [nzColor]="stateColor[row.state]">{{ row.state }}</nz-tag>
                     @if (row.lastError) {
-                      <div style="color:#cf1322;font-size:12px;max-width:260px">{{ row.lastError }}</div>
+                      <div style="color:#cf1322;font-size:12px;min-width:170px;max-width:260px">{{ row.lastError }}</div>
                     }
                     @for (note of row.notes; track note) {
-                      <div style="color:#ad6800;font-size:12px;max-width:260px">{{ note }}</div>
+                      <div style="color:#ad6800;font-size:12px;min-width:170px;max-width:260px">{{ note }}</div>
                     }
                     @if (row.transfersError) {
-                      <div style="color:#ad6800;font-size:12px;max-width:260px">Deposits and withdrawals are not being read: {{ row.transfersError }}</div>
+                      <div style="color:#ad6800;font-size:12px;min-width:170px;max-width:260px">Deposits and withdrawals are not being read: {{ row.transfersError }}</div>
                     }
                   </td>
                   <td class="nowrap">{{ row.lastSuccessAt ? (row.lastSuccessAt | date: 'MM-dd-yyyy HH:mm' : 'UTC') : 'Never' }}</td>
